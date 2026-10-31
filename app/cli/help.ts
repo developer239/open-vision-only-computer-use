@@ -12,6 +12,8 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar mark x y w h <label>    draw a labelled box on the screen and print its id
   bun run familiar clear                   remove all marks; the user still sees them for a moment
   bun run familiar say <text>              add text for the user on the screen, up to 3 at a time for 45 seconds; say "" removes yours
+  bun run familiar write x y <text>        put text at a place on the screen until erased, and print its id; each letter is 16 points wide and 16 high, so subtract the width to place it on the right, and look gives the screen size
+  bun run familiar erase <id>              remove written text
   bun run familiar click <id> [button]     click the center of a mark, and remove the mark
   bun run familiar tap [--right] x y w h <label>  click a place you already trust, in one step; the user sees it
   bun run familiar type <text>             type text

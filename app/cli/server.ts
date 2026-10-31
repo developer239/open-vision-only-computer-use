@@ -40,8 +40,12 @@ const IS_SILENT = process.env.FAMILIAR_SILENT === '1'
 const LISTENING_MS = 10_000
 const WAKE_PHRASE = /\b(?:hey|hi|okay|ok)[,\s]+famil\w*[,.!?:\s]*/iu
 const VOICE_MESSAGE = 'voice'
+const FOLLOW_UP_MS = 20_000
+const FOLLOW_UP_MINIMUM_WORDS = 3
+// Names that speech recognition would otherwise spell as whatever they sound like.
+const HEARING_HINT = process.env.FAMILIAR_HEARING_HINT ?? 'Hey Familiar.'
 const VOICE_PROMPT =
-  'The user said this out loud. Look at the screen if it helps. Reply in one or two short spoken sentences without any formatting, and keep them on screen with say too:'
+  'The user said this out loud. If it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Then reply in one or two short spoken sentences without any formatting, and show them with say too:'
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
@@ -97,12 +101,14 @@ const wakes = new Map<string, number>()
 const sessionId = crypto.randomUUID()
 const asks: { prompt: string; resolve: (reply: string) => void; reject: (error: Error) => void }[] = []
 const messages = new Map<string, IMessage>()
+const written = new Map<number, { x: number; y: number; text: string }>()
 const monitorRegions = new Map<string, IRegion>()
 const monitorReads = new Map<string, { text: string; box: IRegion; readMs: number }>()
 const trail: IMark[] = []
 let nextAgentMessage = 1
 let nextId = 1
 let nextMark = 1
+let nextWritten = 1
 let nextReflex = 1
 let looks = 0
 let agentTurns = 0
@@ -151,6 +157,17 @@ const wrap = (text: string): string[] => {
   return [...lines, line]
 }
 
+const writtenItems = (): DrawItem[] =>
+  [...written.values()].map(({ x, y, text }) => ({
+    type: 'text',
+    x,
+    y,
+    text,
+    color: WHITE,
+    scale: TEXT_SCALE,
+    background: PANEL,
+  }))
+
 const markItems = (): DrawItem[] =>
   [...marks.values()].flatMap(({ x, y, width, height, label }): DrawItem[] => [
     // A white ring keeps the mark visible on a magenta background.
@@ -181,7 +198,12 @@ const sayItems = (): DrawItem[] =>
     }))
 
 const show = (actions: Action[] = []): Promise<unknown> =>
-  send({ command: 'show', items: markItems(), notes: [...trailItems(), ...sayItems()], actions })
+  send({
+    command: 'show',
+    items: [...writtenItems(), ...markItems()],
+    notes: [...trailItems(), ...sayItems()],
+    actions,
+  })
 
 const leaveTrail = (mark: IMark): void => {
   trail.push(mark)
@@ -427,8 +449,8 @@ const stopListening = (): void => {
   messages.delete(VOICE_MESSAGE)
 }
 
-const startListening = (): Promise<unknown> => {
-  listeningUntilMs = Date.now() + LISTENING_MS
+const startListening = (durationMs = LISTENING_MS): Promise<unknown> => {
+  listeningUntilMs = Date.now() + durationMs
   messages.set(VOICE_MESSAGE, { text: 'Listening...', isFromAgent: false })
 
   setTimeout(() => {
@@ -436,7 +458,7 @@ const startListening = (): Promise<unknown> => {
       stopListening()
       void show()
     }
-  }, LISTENING_MS)
+  }, durationMs)
 
   return show()
 }
@@ -475,7 +497,8 @@ const actOnSpeech = async (heard: string): Promise<void> => {
 
   logAgent(`[heard] ${heard}`)
 
-  if (!wakePhrase && !isListening) {
+  // Without the wake phrase, short fragments are far more often noise than a request.
+  if (!wakePhrase && (!isListening || heard.split(/\s+/u).length < FOLLOW_UP_MINIMUM_WORDS)) {
     return
   }
 
@@ -493,15 +516,21 @@ const actOnSpeech = async (heard: string): Promise<void> => {
   })
 
   await speak(reply)
+
+  // The user can carry on talking without saying the wake phrase again.
+  await startListening(FOLLOW_UP_MS)
 }
 
 const transcribe = async (path: string): Promise<string> => {
-  const whisper = Bun.spawn([WHISPER, '-m', WHISPER_MODEL, '-f', path, '-nt', '-np', '-l', 'en'], {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'ignore',
-    windowsHide: true,
-  })
+  const whisper = Bun.spawn(
+    [WHISPER, '-m', WHISPER_MODEL, '-f', path, '-nt', '-np', '-l', 'en', '--prompt', HEARING_HINT],
+    {
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'ignore',
+      windowsHide: true,
+    }
+  )
   const text = await new Response(whisper.stdout).text()
 
   await whisper.exited
@@ -609,6 +638,19 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 
       return { id }
     }
+    case 'write': {
+      const id = nextWritten
+      nextWritten += 1
+
+      written.set(id, args as unknown as { x: number; y: number; text: string })
+      await show()
+
+      return { id }
+    }
+    case 'erase':
+      written.delete(args.id as number)
+
+      return show()
     case 'clear':
       marks.forEach(leaveTrail)
       marks.clear()

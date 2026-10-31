@@ -200,6 +200,14 @@ const followLog = async (): Promise<void> => {
   await new Promise(() => undefined)
 }
 
+const write = ([x, y, ...words]: string[]): Promise<unknown> => {
+  if (Number.isNaN(Number(x)) || Number.isNaN(Number(y)) || words.length === 0) {
+    throw new Error('write takes x y and the text')
+  }
+
+  return call('write', { x: Number(x), y: Number(y), text: words.join(' ') })
+}
+
 const click = ([id, button]: string[]): Promise<unknown> => {
   if (id === undefined || Number.isNaN(Number(id))) {
     throw new Error('click takes the id printed by mark')
@@ -249,6 +257,8 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   look,
   mark,
   clear: () => call('clear'),
+  write,
+  erase: ([id]) => call('erase', { id: Number(id) }),
   say: (args) => call('say', { text: args.join(' ') }),
   click,
   tap,

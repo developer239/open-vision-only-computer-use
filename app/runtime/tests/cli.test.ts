@@ -252,6 +252,29 @@ describe('[cli] Familiar', () => {
     ])
   })
 
+  test('should write text at a place on the overlay until it is erased', async () => {
+    // Arrange
+    const { overlayPath } = await startOnSavedFrame()
+    const firstLetterPixel = async (): Promise<number> => {
+      const image = await readFile(overlayPath)
+      const pixels = image.readUInt32LE(10)
+      const isTopDown = image.readInt32LE(22) < 0
+      const row = isTopDown ? 10 : FRAME_HEIGHT - 1 - 10
+      const offset = pixels + (row * FRAME_WIDTH + 100) * BYTES_PER_PIXEL
+
+      return image.readUInt32LE(offset)
+    }
+
+    // Act
+    const { stdout } = await familiar('write', '100', '10', 'hello', 'michal')
+    await familiar('stop')
+    await waitForOverlay(overlayPath)
+
+    // Assert
+    expect((JSON.parse(stdout) as { id: number }).id).toBe(1)
+    expect(await firstLetterPixel()).not.toBe(0)
+  })
+
   test('should tap the center of a place in one step', async () => {
     // Arrange
     const { actionsPath } = await startOnSavedFrame()
