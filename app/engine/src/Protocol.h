@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <format>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -135,8 +136,30 @@ struct LookResult {
   DesktopRect region;
   int imageWidth = 0;
   int imageHeight = 0;
+  std::int64_t captureTimeNs = 0;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LookResult, path, region, imageWidth, imageHeight)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
+    LookResult, path, region, imageWidth, imageHeight, captureTimeNs
+)
+
+// One line of text on screen, in desktop points.
+struct TextLine {
+  std::string text;
+  float x = 0;
+  float y = 0;
+  float width = 0;
+  float height = 0;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(TextLine, text, x, y, width, height)
+
+// All regions of one read come from the same frame, without any overlay.
+struct ReadResult {
+  std::int64_t captureTimeNs = 0;
+  std::map<std::string, std::vector<TextLine>> regions;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ReadResult, captureTimeNs, regions)
 
 }  // namespace familiar

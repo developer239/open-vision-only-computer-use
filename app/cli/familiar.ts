@@ -1,41 +1,28 @@
 import { mkdirSync, openSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { KEY } from '../runtime/src/protocol'
 import type { Action, Key } from '../runtime/src/protocol'
+import { HELP } from './help'
+import { loadReflex } from './reflex'
+import type { ISeen } from './reflex'
 
 const PORT = Number(process.env.FAMILIAR_PORT ?? 47711)
 const ENGINE_FILE = process.platform === 'win32' ? 'familiar.exe' : 'familiar'
 const ENGINE = process.env.FAMILIAR_ENGINE ?? join(import.meta.dir, '../../build', ENGINE_FILE)
-const MODEL = process.env.FAMILIAR_MODEL ?? 'claude-haiku-5-5'
-const EFFORT = process.env.FAMILIAR_EFFORT ?? 'medium'
 const DIRECTORY = join(tmpdir(), 'familiar')
 const LOG_PATH = join(DIRECTORY, 'engine.log')
 const START_TIMEOUT_MS = 15_000
 const START_POLL_MS = 100
-
-const HELP = `familiar: see and use this computer through the screen. Coordinates are screen points.
-
-  familiar start [--allow-input]   start the engine (F12 stops it); once per session
-  familiar stop
-  familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
-  familiar mark x y w h <label>    draw a labelled box on the screen, visible to the user and in look
-  familiar clear                   remove all marks and text
-  familiar say <text>              show text to the user on the screen
-  familiar click [right|middle]    click the center of the newest mark, and remove the mark
-  familiar type <text>             type text
-  familiar press <key>             press a key: ${Object.keys(KEY).join(' ')}
-  familiar ask <goal>              start an agent on a goal
-
-To click something precisely:
-  1. look --grid, read the target's position off the grid labels, which are in screen points
-  2. mark a box around it, then look --grid at a region around the mark
-  3. if the box is not on the target, clear and mark again until it is
-  4. click
-Marks show the user what you are doing, so label them with why.`
+const REGION_NUMBERS = 4
 
 const call = async (name: string, args: unknown = {}): Promise<unknown> => {
-  const response = await fetch(`http://127.0.0.1:${PORT}/${name}`, { method: 'POST', body: JSON.stringify(args) })
+  // An agent turn takes as long as it takes.
+  const response = await fetch(`http://127.0.0.1:${PORT}/${name}`, {
+    method: 'POST',
+    body: JSON.stringify(args),
+    timeout: false,
+  })
   const result = (await response.json()) as { error?: string }
 
   if (result.error) {
@@ -130,31 +117,63 @@ const press = (name = ''): Promise<unknown> => {
   return call('act', { actions })
 }
 
-const ask = async (goal: string): Promise<void> => {
-  const agent = Bun.spawn(
-    [
-      'claude',
-      '-p',
-      goal,
-      '--model',
-      MODEL,
-      '--effort',
-      EFFORT,
-      '--append-system-prompt',
-      `You can see and use this computer with the "bun run familiar" command, already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.`,
-      '--tools',
-      'Bash,Read,WebSearch',
-      '--allowedTools',
-      'Bash(bun run familiar *) Read WebSearch',
-      // The agent needs Familiar's instructions, not those of whoever runs it.
-      '--setting-sources',
-      '',
-      '--strict-mcp-config',
-    ],
-    { stdio: ['ignore', 'inherit', 'inherit'] }
-  )
+const ask = async (goal: string): Promise<string> => {
+  const { reply } = (await call('ask', { goal })) as { reply: string }
 
-  process.exitCode = await agent.exited
+  return reply
+}
+
+const read = (args: string[]): Promise<unknown> => {
+  const [x, y, width, height] = args.map(Number)
+
+  if (args.length !== REGION_NUMBERS || args.some((arg) => Number.isNaN(Number(arg)))) {
+    throw new Error('read takes x y w h')
+  }
+
+  return call('read', { regions: { region: { x, y, width, height } } })
+}
+
+const click = ([id, button]: string[]): Promise<unknown> => {
+  if (id === undefined || Number.isNaN(Number(id))) {
+    throw new Error('click takes the id printed by mark')
+  }
+
+  return call('click', { id: Number(id), button })
+}
+
+const reflex = ([action, target]: string[]): Promise<unknown> => {
+  if (action === 'start' && target) {
+    return call('reflex-start', { path: resolve(target) })
+  }
+
+  if (action === 'stop' && target) {
+    return call('reflex-stop', { id: Number(target) })
+  }
+
+  throw new Error('reflex takes start <file> or stop <id>')
+}
+
+const replay = async ([file, recording]: string[]): Promise<string> => {
+  if (!file || !recording) {
+    throw new Error('replay takes a reflex file and a recording')
+  }
+
+  const loaded = await loadReflex(resolve(file))
+  const seenLines = readFileSync(recording, 'utf8').trim().split('\n')
+  let state = loaded.initialState
+
+  return seenLines
+    .flatMap((line): string[] => {
+      const seen = JSON.parse(line) as ISeen
+      const result = loaded.tick(seen, state)
+      ;({ state } = result)
+
+      return [
+        ...(result.say === undefined ? [] : [`${seen.captureTimeNs} say ${result.say}`]),
+        ...(result.wake === undefined ? [] : [`${seen.captureTimeNs} wake ${result.wake}`]),
+      ]
+    })
+    .join('\n')
 }
 
 const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
@@ -164,7 +183,11 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   mark,
   clear: () => call('clear'),
   say: (args) => call('say', { text: args.join(' ') }),
-  click: ([button]) => call('click', { button }),
+  click,
+  read,
+  status: () => call('status'),
+  reflex,
+  replay,
   type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
   press: ([name]) => press(name),
   ask: (args) => ask(args.join(' ')),

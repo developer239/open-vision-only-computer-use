@@ -1,12 +1,21 @@
+import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Action, Command, DrawItem, IColor, ILookResult, IRegion } from '../runtime/src/protocol'
+import type { Action, Command, DrawItem, IColor, ILookResult, IReadResult, IRegion } from '../runtime/src/protocol'
+import { HELP } from './help'
 
 // stdout carries the protocol, so a stray console.log would corrupt it.
 console.log = console.error
 
 const PORT = Number(process.env.FAMILIAR_PORT ?? 47711)
-const LOOKS_DIRECTORY = join(tmpdir(), 'familiar')
+const DIRECTORY = join(tmpdir(), 'familiar')
+const REPOSITORY = join(import.meta.dir, '../..')
+const AGENT = (process.env.FAMILIAR_AGENT ?? 'claude').split(' ')
+const MODEL = process.env.FAMILIAR_MODEL ?? 'claude-haiku-5-5'
+const EFFORT = process.env.FAMILIAR_EFFORT ?? 'medium'
+// A reflex waking on every tick must not turn into a cloud call on every tick.
+const AGENT_PROMPT = `You can see and use this computer with the "bun run familiar" command, already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.`
+const WAKE_COOLDOWN_MS = Number(process.env.FAMILIAR_WAKE_COOLDOWN_MS ?? 30_000)
 const MAGENTA: IColor = { r: 255, g: 0, b: 255, a: 255 }
 const WHITE: IColor = { r: 255, g: 255, b: 255, a: 255 }
 const PANEL: IColor = { r: 0, g: 0, b: 0, a: 220 }
@@ -24,33 +33,45 @@ interface IResponse {
   error?: string
 }
 
+interface IReflexProcess {
+  path: string
+  recording: string
+  process: Bun.Subprocess
+}
+
 const pending = new Map<number, (response: IResponse) => void>()
-const marks: IMark[] = []
+const marks = new Map<number, IMark>()
+const reflexes = new Map<number, IReflexProcess>()
+const wakes = new Map<string, number>()
+const sessionId = crypto.randomUUID()
+const asks: { prompt: string; resolve: (reply: string) => void; reject: (error: Error) => void }[] = []
 let sayLines: string[] = []
 let nextId = 1
-let queue: Promise<unknown> = Promise.resolve()
+let nextMark = 1
+let nextReflex = 1
+let looks = 0
+let agentTurns = 0
+let wakeTurns = 0
+let lastWakeMs = 0
+let agent: Bun.Subprocess | undefined
+let hasSession = false
+let isTurnActive = false
 
-// One at a time: the engine holds a single response slot, and input must keep its order.
-const send = <TResult>(command: Command): Promise<TResult> => {
-  const run = async (): Promise<TResult> => {
-    const id = nextId
-    nextId += 1
+// The engine answers in its own order: input in the order sent, observations whenever they finish.
+const send = async <TResult>(command: Command): Promise<TResult> => {
+  const id = nextId
+  nextId += 1
 
-    const response = new Promise<IResponse>((resolve) => pending.set(id, resolve))
+  const response = new Promise<IResponse>((resolve) => pending.set(id, resolve))
 
-    process.stdout.write(`${JSON.stringify({ ...command, id })}\n`)
+  process.stdout.write(`${JSON.stringify({ ...command, id })}\n`)
 
-    const { error, id: _, ...result } = await response
-    if (error) {
-      throw new Error(error)
-    }
-
-    return result as TResult
+  const { error, id: _, ...result } = await response
+  if (error) {
+    throw new Error(error)
   }
-  const result = queue.then(run, run)
-  queue = result
 
-  return result
+  return result as TResult
 }
 
 const wrap = (text: string): string[] => {
@@ -70,7 +91,7 @@ const wrap = (text: string): string[] => {
 }
 
 const markItems = (): DrawItem[] =>
-  marks.flatMap(({ x, y, width, height, label }): DrawItem[] => [
+  [...marks.values()].flatMap(({ x, y, width, height, label }): DrawItem[] => [
     // A white ring keeps the mark visible on a magenta background.
     { type: 'rect', x: x - 1, y: y - 1, width: width + 2, height: height + 2, color: WHITE, isFilled: false },
     { type: 'rect', x, y, width, height, color: MAGENTA, isFilled: false },
@@ -92,66 +113,219 @@ const sayItems = (): DrawItem[] =>
 const show = (actions: Action[] = []): Promise<unknown> =>
   send({ command: 'show', items: markItems(), notes: sayItems(), actions })
 
-let looks = 0
+const runAgentTurn = async (prompt: string): Promise<string> => {
+  const session = hasSession ? ['--resume', sessionId] : ['--session-id', sessionId]
+  agentTurns += 1
+
+  agent = Bun.spawn(
+    [
+      ...AGENT,
+      '-p',
+      prompt,
+      ...session,
+      '--model',
+      MODEL,
+      '--effort',
+      EFFORT,
+      '--append-system-prompt',
+      AGENT_PROMPT,
+      '--tools',
+      'Bash,Read,Write,WebSearch',
+      '--allowedTools',
+      'Bash(bun run familiar *) Read Write WebSearch',
+      // The agent needs Familiar's instructions, not those of whoever runs it.
+      '--setting-sources',
+      '',
+      '--strict-mcp-config',
+    ],
+    { cwd: REPOSITORY, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' }
+  )
+
+  const reply = await new Response(agent.stdout as ReadableStream).text()
+  const exitCode = await agent.exited
+  agent = undefined
+
+  if (exitCode !== 0) {
+    throw new Error(`The agent exited with code ${exitCode}: ${reply}`)
+  }
+
+  hasSession = true
+
+  return reply
+}
+
+// One turn at a time. Asks go first, and wakes that arrived meanwhile become one turn.
+const pump = async (): Promise<void> => {
+  if (isTurnActive) {
+    return
+  }
+
+  const ask = asks.shift()
+  const untilWakeMs = lastWakeMs + WAKE_COOLDOWN_MS - Date.now()
+
+  if (!ask && wakes.size > 0 && untilWakeMs > 0) {
+    setTimeout(() => void pump(), untilWakeMs)
+    return
+  }
+
+  if (!ask && wakes.size === 0) {
+    return
+  }
+
+  isTurnActive = true
+
+  if (ask) {
+    await runAgentTurn(ask.prompt).then(ask.resolve, ask.reject)
+  } else {
+    const events = [...wakes].map(([text, count]) => (count > 1 ? `${text} (${count} times)` : text))
+
+    wakes.clear()
+    wakeTurns += 1
+    lastWakeMs = Date.now()
+    // Nobody is waiting on a wake, and the next one deserves its chance.
+    await runAgentTurn(`Your reflexes report:\n${events.join('\n')}`).catch(console.error)
+  }
+
+  isTurnActive = false
+  await pump()
+}
+
+const wake = (text: string): void => {
+  wakes.set(text, (wakes.get(text) ?? 0) + 1)
+  void pump()
+}
+
+const startReflex = (path: string): { id: number; recording: string } => {
+  const id = nextReflex
+  nextReflex += 1
+
+  const recording = join(DIRECTORY, `reflex-${id}.jsonl`)
+  const log = join(DIRECTORY, `reflex-${id}.log`)
+  const child = Bun.spawn([process.execPath, 'run', join(import.meta.dir, 'reflex-runner.ts'), path, recording], {
+    stdin: 'ignore',
+    stdout: Bun.file(log),
+    stderr: Bun.file(log),
+    onExit: (_, exitCode) => {
+      // Stopping a reflex removes it first, so only a failure is still here.
+      if (reflexes.delete(id)) {
+        wake(`Reflex ${id} (${path}) stopped by itself with code ${exitCode}. Its log is ${log}.`)
+      }
+    },
+  })
+
+  reflexes.set(id, { path, recording, process: child })
+
+  return { id, recording }
+}
+
+const stopEverything = (): void => {
+  const running = [...reflexes.values()]
+
+  reflexes.clear()
+  running.forEach(({ process: child }) => child.kill())
+  agent?.kill()
+}
 
 const handle = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
-  if (name === 'look') {
-    looks += 1
+  switch (name) {
+    case 'look':
+      looks += 1
 
-    return send<ILookResult>({
-      command: 'look',
-      path: join(LOOKS_DIRECTORY, `look-${looks}.png`),
-      region: (args.region as IRegion | undefined) ?? null,
-      hasGrid: args.hasGrid === true,
-    })
-  }
+      return send<ILookResult>({
+        command: 'look',
+        path: join(DIRECTORY, `look-${looks}.png`),
+        region: (args.region as IRegion | undefined) ?? null,
+        hasGrid: args.hasGrid === true,
+      })
+    case 'read':
+      return send<IReadResult>({ command: 'read', regions: args.regions as Record<string, IRegion> })
+    case 'mark': {
+      const id = nextMark
+      nextMark += 1
 
-  if (name === 'mark') {
-    marks.push(args as unknown as IMark)
+      marks.set(id, args as unknown as IMark)
+      await show()
 
-    return show()
-  }
-
-  if (name === 'clear') {
-    marks.length = 0
-    sayLines = []
-
-    return show()
-  }
-
-  if (name === 'say') {
-    sayLines = wrap(args.text as string)
-
-    return show()
-  }
-
-  if (name === 'click') {
-    const mark = marks.pop()
-    if (!mark) {
-      throw new Error('Nothing to click: mark the target and check it with look first')
+      return { id }
     }
+    case 'clear':
+      marks.clear()
+      sayLines = []
 
-    return show([
-      { type: 'move-to', x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 },
-      { type: 'click', button: (args.button as 'left' | 'right' | 'middle' | undefined) ?? 'left' },
-    ])
+      return show()
+    case 'say':
+      sayLines = args.text === '' ? [] : wrap(args.text as string)
+
+      return show()
+    case 'click': {
+      const mark = marks.get(args.id as number)
+      if (!mark) {
+        throw new Error(`No mark ${String(args.id)}: mark the target and check it with look first`)
+      }
+
+      marks.delete(args.id as number)
+
+      return show([
+        { type: 'move-to', x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 },
+        { type: 'click', button: (args.button as 'left' | 'right' | 'middle' | undefined) ?? 'left' },
+      ])
+    }
+    case 'act':
+      return show(args.actions as Action[])
+    case 'ask': {
+      const reply = new Promise<string>((resolve, reject) => {
+        asks.push({ prompt: args.goal as string, resolve, reject })
+      })
+
+      void pump()
+
+      return { reply: await reply }
+    }
+    case 'wake':
+      wake(args.text as string)
+
+      return {}
+    case 'reflex-start':
+      return startReflex(args.path as string)
+    case 'reflex-stop': {
+      const reflex = reflexes.get(args.id as number)
+      if (!reflex) {
+        throw new Error(`No reflex ${String(args.id)}`)
+      }
+
+      reflexes.delete(args.id as number)
+      reflex.process.kill()
+
+      return {}
+    }
+    case 'status':
+      return {
+        reflexes: [...reflexes].map(([id, { path, recording }]) => ({ id, path, recording })),
+        agentTurns,
+        wakeTurns,
+        wakesWaiting: wakes.size,
+        isTurnActive,
+      }
+    default:
+      throw new Error(`Unknown command '${name}'`)
   }
-
-  if (name === 'act') {
-    return show(args.actions as Action[])
-  }
-
-  throw new Error(`Unknown command '${name}'`)
 }
+
+mkdirSync(DIRECTORY, { recursive: true })
 
 Bun.serve({
   hostname: '127.0.0.1',
   port: PORT,
+  // An agent turn takes as long as it takes.
+  idleTimeout: 0,
   fetch: async (request) => {
     const name = new URL(request.url).pathname.slice(1)
 
     if (name === 'stop') {
-      setTimeout(() => process.exit(0))
+      setTimeout(() => {
+        stopEverything()
+        process.exit(0)
+      })
 
       return Response.json({})
     }
@@ -174,7 +348,7 @@ for await (const chunk of Bun.stdin.stream()) {
   received = lines.pop() ?? ''
 
   for (const line of lines) {
-    // Everything else is a snapshot, which only reflexes will need.
+    // Everything else is a snapshot, which nothing here needs yet.
     if (!line.includes('"id":')) {
       continue
     }
@@ -185,3 +359,7 @@ for await (const chunk of Bun.stdin.stream()) {
     pending.delete(response.id)
   }
 }
+
+// The engine closed stdin: F12, or it is shutting down.
+stopEverything()
+process.exit(0)

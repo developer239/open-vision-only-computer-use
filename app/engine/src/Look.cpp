@@ -5,10 +5,12 @@
 #include <cmath>
 #include <format>
 #include <memory>
+#include <tuple>
 #include <variant>
 
 #include <SDL3/SDL.h>
 
+#include "Ocr.h"
 #include "Overlay.h"
 
 namespace familiar {
@@ -17,6 +19,7 @@ namespace {
 
 // Models resize anything larger than this, so more pixels would only cost more.
 constexpr float kImageLongEdge = 1568;
+constexpr float kReadMinimumHeight = 96;
 constexpr float kGridLinesAcross = 16;
 constexpr float kGridLabelScale = 1.5F;
 constexpr Color kGridLine{.r = 255, .g = 255, .b = 0, .a = 110};
@@ -155,13 +158,14 @@ DrawItem toImage(
   );
 }
 
-}  // namespace
+using SurfacePointer = std::unique_ptr<SDL_Surface, SurfaceDeleter>;
 
-std::expected<LookResult, std::string> saveLook(
-    const Frame& frame, const DesktopRect& shows,
-    const std::vector<DrawItem>& items, const LookRequest& request
+// Part of a frame as a new image of the given size, ignoring captured alpha,
+// which means nothing and would make a saved image see-through.
+std::expected<SurfacePointer, std::string> regionImage(
+    const Frame& frame, const DesktopRect& shows, const DesktopRect& region,
+    const int imageWidth, const int imageHeight, const SDL_PixelFormat format
 ) {
-  const auto region = request.region.value_or(shows);
   const auto pixelsPerPoint = static_cast<float>(frame.width) / shows.width;
   const auto cropped = SDL_Rect{
       .x = static_cast<int>((region.x - shows.x) * pixelsPerPoint),
@@ -170,9 +174,8 @@ std::expected<LookResult, std::string> saveLook(
       .h = static_cast<int>(region.height * pixelsPerPoint),
   };
 
-  if (cropped.w <= 0 || cropped.h <= 0 ||
-      cropped.x < 0 ||
-      cropped.y < 0 || cropped.x + cropped.w > frame.width ||
+  if (cropped.w <= 0 || cropped.h <= 0 || cropped.x < 0 || cropped.y < 0 ||
+      cropped.x + cropped.w > frame.width ||
       cropped.y + cropped.h > frame.height) {
     return std::unexpected(std::format(
         "Region {},{} {}x{} is outside the screen {},{} {}x{}",
@@ -187,25 +190,17 @@ std::expected<LookResult, std::string> saveLook(
     ));
   }
 
-  const auto imagePerPoint =
-      kImageLongEdge / std::max(region.width, region.height);
-  const auto imageWidth = static_cast<int>(std::lround(region.width * imagePerPoint));
-  const auto imageHeight = static_cast<int>(std::lround(region.height * imagePerPoint));
-
   // SDL only reads through this pointer when scaling.
-  const std::unique_ptr<SDL_Surface, SurfaceDeleter> source(SDL_CreateSurfaceFrom(
+  const SurfacePointer source(SDL_CreateSurfaceFrom(
       frame.width,
       frame.height,
       SDL_PIXELFORMAT_BGRA32,
       const_cast<std::uint8_t*>(frame.pixels.get()),
       frame.bytesPerRow
   ));
-  const std::unique_ptr<SDL_Surface, SurfaceDeleter> image(
-      SDL_CreateSurface(imageWidth, imageHeight, SDL_PIXELFORMAT_RGBA32)
-  );
-  if (!source || !image) return std::unexpected(sdlError("Create look surface"));
+  SurfacePointer image(SDL_CreateSurface(imageWidth, imageHeight, format));
+  if (!source || !image) return std::unexpected(sdlError("Create region surface"));
 
-  // Captured alpha means nothing and would make the saved image see-through.
   SDL_SetSurfaceBlendMode(source.get(), SDL_BLENDMODE_NONE);
 
   if (!SDL_BlitSurfaceScaled(
@@ -215,8 +210,34 @@ std::expected<LookResult, std::string> saveLook(
           nullptr,
           SDL_SCALEMODE_LINEAR
       )) {
-    return std::unexpected(sdlError("Scale look"));
+    return std::unexpected(sdlError("Scale region"));
   }
+
+  return image;
+}
+
+}  // namespace
+
+std::expected<LookResult, std::string> saveLook(
+    const Frame& frame, const DesktopRect& shows,
+    const std::vector<DrawItem>& items, const LookRequest& request
+) {
+  const auto region = request.region.value_or(shows);
+  const auto imagePerPoint =
+      kImageLongEdge / std::max(region.width, region.height);
+  const auto imageWidth = static_cast<int>(std::lround(region.width * imagePerPoint));
+  const auto imageHeight = static_cast<int>(std::lround(region.height * imagePerPoint));
+  const auto scaled = regionImage(
+      frame,
+      shows,
+      region,
+      imageWidth,
+      imageHeight,
+      SDL_PIXELFORMAT_RGBA32
+  );
+  if (!scaled) return std::unexpected(scaled.error());
+
+  const auto& image = *scaled;
 
   const std::unique_ptr<SDL_Renderer, RendererDeleter> renderer(
       SDL_CreateSoftwareRenderer(image.get())
@@ -250,7 +271,57 @@ std::expected<LookResult, std::string> saveLook(
       .region = region,
       .imageWidth = imageWidth,
       .imageHeight = imageHeight,
+      .captureTimeNs = frame.captureTimeNs,
   };
+}
+
+std::expected<ReadResult, std::string> readRegions(
+    const Frame& frame, const DesktopRect& shows,
+    const std::map<std::string, DesktopRect>& regions
+) {
+  ReadResult result{.captureTimeNs = frame.captureTimeNs};
+
+  for (const auto& [name, region] : regions) {
+    // Recognizers miss small text, and game counters are small.
+    const auto imagePerPoint =
+        std::max(kReadMinimumHeight / region.height, 1.0F) *
+        static_cast<float>(frame.width) / shows.width;
+    const auto image = regionImage(
+        frame,
+        shows,
+        region,
+        static_cast<int>(std::lround(region.width * imagePerPoint)),
+        static_cast<int>(std::lround(region.height * imagePerPoint)),
+        SDL_PIXELFORMAT_BGRA32
+    );
+    if (!image) return std::unexpected(image.error());
+
+    const auto lines = recognizeText(
+        static_cast<const unsigned char*>((*image)->pixels),
+        (*image)->w,
+        (*image)->h,
+        (*image)->pitch
+    );
+    if (!lines) return std::unexpected(lines.error());
+
+    auto& read = result.regions[name];
+
+    for (const auto& line : *lines) {
+      read.push_back({
+          .text = line.text,
+          .x = region.x + line.x / imagePerPoint,
+          .y = region.y + line.y / imagePerPoint,
+          .width = line.width / imagePerPoint,
+          .height = line.height / imagePerPoint,
+      });
+    }
+
+    std::ranges::sort(read, [](const TextLine& left, const TextLine& right) {
+      return std::tie(left.y, left.x) < std::tie(right.y, right.x);
+    });
+  }
+
+  return result;
 }
 
 }  // namespace familiar

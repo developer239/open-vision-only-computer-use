@@ -95,7 +95,8 @@ Runtime::Runtime(
       newestFrame_(newestFrame),
       shows_(shows),
       writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
-      reader_([this](const std::stop_token& stop) { readLoop(stop); }) {}
+      reader_([this](const std::stop_token& stop) { readLoop(stop); }),
+      observer_([this](const std::stop_token& stop) { observeLoop(stop); }) {}
 
 Runtime::~Runtime() {
   stop();
@@ -111,9 +112,11 @@ std::optional<DrawList> Runtime::takeDrawList() {
 int Runtime::stop() {
   writer_.request_stop();
   reader_.request_stop();
+  observer_.request_stop();
 
   if (writer_.joinable()) writer_.join();
   if (reader_.joinable()) reader_.join();
+  if (observer_.joinable()) observer_.join();
 
   // Closing stdin asks the script to finish, so its cleanup runs. Only a script
   // that ignores it is killed, and outright: a graceful kill on Windows sends
@@ -148,7 +151,7 @@ void Runtime::writeLoop(const std::stop_token& stop) {
   const auto stream = SDL_GetProcessInput(process_);
 
   while (!stop.stop_requested()) {
-    auto response = responses_.tryTake();
+    auto response = responses_.tryPop();
     const auto snapshot = response ? std::nullopt : snapshots_.tryTake();
 
     if (!response && !snapshot) {
@@ -237,12 +240,25 @@ void Runtime::handleLine(const std::string& line) {
   }
 }
 
+void Runtime::observeLoop(const std::stop_token& stop) {
+  while (const auto observation = observations_.pop(stop)) {
+    auto response = observe(*observation);
+
+    response["id"] = observation->command.at("id");
+    responses_.push(response.dump());
+  }
+}
+
 void Runtime::handleCommand(const nlohmann::json& command) {
-  const auto type = command.at("command").get<std::string>();
-  auto response = type == "show" ? show(command) : look(command);
+  if (command.at("command") != "show") {
+    observations_.push({.command = command, .items = shownItems_});
+    return;
+  }
+
+  auto response = show(command);
 
   response["id"] = command.at("id");
-  responses_.publish(response.dump());
+  responses_.push(response.dump());
 }
 
 nlohmann::json Runtime::show(const nlohmann::json& command) {
@@ -266,19 +282,36 @@ nlohmann::json Runtime::show(const nlohmann::json& command) {
   return nlohmann::json::object();
 }
 
-nlohmann::json Runtime::look(const nlohmann::json& command) {
+nlohmann::json Runtime::observe(const Observation& observation) {
   const auto frame = newestFrame_.peek();
   if (!frame) return {{"error", "No frame was captured yet"}};
 
-  const auto result = saveLook(
-      *frame,
-      shows_,
-      shownItems_,
-      command.get<LookRequest>()
-  );
-  if (!result) return {{"error", result.error()}};
+  const auto& command = observation.command;
 
-  return *result;
+  try {
+    if (command.at("command") == "look") {
+      const auto result = saveLook(
+          *frame,
+          shows_,
+          observation.items,
+          command.get<LookRequest>()
+      );
+      if (!result) return {{"error", result.error()}};
+
+      return *result;
+    }
+
+    const auto result = readRegions(
+        *frame,
+        shows_,
+        command.at("regions").get<std::map<std::string, DesktopRect>>()
+    );
+    if (!result) return {{"error", result.error()}};
+
+    return *result;
+  } catch (const std::exception& error) {
+    return {{"error", error.what()}};
+  }
 }
 
 }  // namespace familiar

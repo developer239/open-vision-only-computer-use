@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { IReadResult } from '../src/protocol'
 
 const PORT = '47712'
 const FRAME = 'app/runtime/tests/fixtures/ets2-night.bmp'
@@ -10,7 +11,19 @@ const FRAME_HEIGHT = 620
 const IMAGE_LONG_EDGE = 1568
 const BYTES_PER_PIXEL = 4
 const OVERLAY_POLL_MS = 50
-const ENV = { ...process.env, FAMILIAR_PORT: PORT }
+const AGENT_FIXTURE = 'app/runtime/tests/fixtures/fake-agent.ts'
+const AGENT_LOG_NAME = 'agent.jsonl'
+const WAKE_COOLDOWN_MS = '100'
+const AGENT_TURN_TIMEOUT_MS = 15_000
+const POLL_MS = 50
+const NS_PER_SECOND = 1_000_000_000
+let env: Record<string, string | undefined> = { ...process.env, FAMILIAR_PORT: PORT }
+
+interface IAgentTurn {
+  args: string[]
+  startedMs: number
+  endedMs: number
+}
 
 interface IResult {
   exitCode: number
@@ -19,7 +32,7 @@ interface IResult {
 }
 
 const familiar = async (...args: string[]): Promise<IResult> => {
-  const child = Bun.spawn([process.execPath, 'app/cli/familiar.ts', ...args], { env: ENV, stderr: 'pipe' })
+  const child = Bun.spawn([process.execPath, 'app/cli/familiar.ts', ...args], { env, stderr: 'pipe' })
   const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
 
   return { exitCode: await child.exited, stdout, stderr }
@@ -45,8 +58,47 @@ const waitForOverlay = async (path: string): Promise<void> => {
   await waitForOverlay(path)
 }
 
+const useFakeAgent = async (): Promise<string> => {
+  const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+  const agentLog = join(directory, AGENT_LOG_NAME)
+
+  env = {
+    ...env,
+    FAMILIAR_AGENT: `${process.execPath} run ${AGENT_FIXTURE}`,
+    FAMILIAR_WAKE_COOLDOWN_MS: WAKE_COOLDOWN_MS,
+    FAKE_AGENT_LOG: agentLog,
+  }
+
+  return agentLog
+}
+
+const waitForTurns = async (agentLog: string, count: number, startedMs = Date.now()): Promise<IAgentTurn[]> => {
+  const file = Bun.file(agentLog)
+  const turns = (await file.exists())
+    ? (await file.text())
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as IAgentTurn)
+    : []
+
+  if (turns.length >= count) {
+    return turns
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`Only ${turns.length} agent turns happened`)
+  }
+
+  await Bun.sleep(POLL_MS)
+
+  return waitForTurns(agentLog, count, startedMs)
+}
+
 describe('[cli] Familiar', () => {
-  afterEach(() => familiar('stop'))
+  afterEach(async () => {
+    await familiar('stop')
+    env = { ...process.env, FAMILIAR_PORT: PORT }
+  })
 
   test('should save the whole screen at the size models accept', async () => {
     // Arrange
@@ -64,6 +116,7 @@ describe('[cli] Familiar', () => {
       region: { x: 0, y: 0, width: FRAME_WIDTH, height: FRAME_HEIGHT },
       imageWidth: IMAGE_LONG_EDGE,
       imageHeight: Math.round((FRAME_HEIGHT * IMAGE_LONG_EDGE) / FRAME_WIDTH),
+      captureTimeNs: expect.any(Number),
     })
     expect(image.subarray(1, 4).toString()).toBe('PNG')
   })
@@ -81,6 +134,7 @@ describe('[cli] Familiar', () => {
       region: { x: 350, y: 250, width: 300, height: 150 },
       imageWidth: IMAGE_LONG_EDGE,
       imageHeight: IMAGE_LONG_EDGE / 2,
+      captureTimeNs: expect.any(Number),
     })
   })
 
@@ -96,17 +150,17 @@ describe('[cli] Familiar', () => {
     expect(stderr).toContain('outside the screen')
   })
 
-  test('should click the center of the newest mark and then remove it', async () => {
+  test('should click the center of the named mark and then remove it', async () => {
     // Arrange
     const { actionsPath } = await startOnSavedFrame()
 
-    await familiar('mark', '100', '200', '40', '20', 'first')
-    await familiar('mark', '300', '400', '40', '20', 'second')
+    const first = JSON.parse((await familiar('mark', '100', '200', '40', '20', 'first')).stdout) as { id: number }
+    const second = JSON.parse((await familiar('mark', '300', '400', '40', '20', 'second')).stdout) as { id: number }
 
     // Act
-    await familiar('click')
-    await familiar('click', 'right')
-    const { exitCode, stderr } = await familiar('click')
+    await familiar('click', String(first.id))
+    await familiar('click', String(second.id), 'right')
+    const { exitCode, stderr } = await familiar('click', String(first.id))
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -115,13 +169,13 @@ describe('[cli] Familiar', () => {
       .map((line) => JSON.parse(line) as unknown)
 
     expect(actions).toStrictEqual([
-      { type: 'move-to', x: 320, y: 410 },
-      { type: 'click', button: 'left' },
       { type: 'move-to', x: 120, y: 210 },
+      { type: 'click', button: 'left' },
+      { type: 'move-to', x: 320, y: 410 },
       { type: 'click', button: 'right' },
     ])
     expect(exitCode).toBe(1)
-    expect(stderr).toContain('Nothing to click')
+    expect(stderr).toContain('No mark')
   })
 
   test('should draw a mark on the overlay', async () => {
@@ -160,5 +214,110 @@ describe('[cli] Familiar', () => {
     expect(exitCode).toBe(1)
     expect(stderr).toContain('--allow-input')
     expect(look.exitCode).toBe(0)
+  })
+
+  test('should read text with its place on the screen', async () => {
+    // Arrange
+    await startOnSavedFrame()
+
+    // Act
+    const { stdout } = await familiar('read', '700', '460', '260', '30')
+
+    // Assert
+    const { regions, captureTimeNs } = JSON.parse(stdout) as IReadResult
+    const line = regions.region?.find(({ text }) => text.includes('Larissa'))
+
+    expect(captureTimeNs).toBeGreaterThan(0)
+    expect(line?.x).toBeGreaterThan(780)
+    expect(line?.x).toBeLessThan(900)
+    expect(line?.y).toBeGreaterThan(460)
+    expect(line?.y).toBeLessThan(490)
+  })
+
+  test('should start resumed agent turns from reflex wakes, one at a time', async () => {
+    // Arrange
+    const agentLog = await useFakeAgent()
+
+    await startOnSavedFrame()
+
+    // Act
+    const { stdout } = await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-wakes.ts')
+    const turns = await waitForTurns(agentLog, 2)
+    await familiar('reflex', 'stop', String((JSON.parse(stdout) as { id: number }).id))
+
+    // Assert
+    const [first, second] = turns
+    const sessionFlag = (turn: IAgentTurn | undefined): string | undefined => turn?.args[turn.args.indexOf('-p') + 2]
+    const sessionId = (turn: IAgentTurn | undefined): string | undefined => turn?.args[turn.args.indexOf('-p') + 3]
+
+    expect(sessionFlag(first)).toBe('--session-id')
+    expect(sessionFlag(second)).toBe('--resume')
+    expect(sessionId(second)).toBe(sessionId(first))
+    expect(first?.args[first.args.indexOf('-p') + 1]).toContain('nothing good')
+    expect(second?.startedMs).toBeGreaterThanOrEqual(first?.endedMs ?? Infinity)
+  })
+
+  test('should wake the agent when a reflex fails', async () => {
+    // Arrange
+    const agentLog = await useFakeAgent()
+
+    await startOnSavedFrame()
+
+    // Act
+    await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-throws.ts')
+    const [turn] = await waitForTurns(agentLog, 1)
+
+    // Assert
+    expect(turn?.args.join(' ')).toContain('stopped by itself')
+  })
+
+  test('should answer an ask with the reply of the agent', async () => {
+    // Arrange
+    await useFakeAgent()
+    await startOnSavedFrame()
+
+    // Act
+    const { stdout } = await familiar('ask', 'where do I go?')
+
+    // Assert
+    expect(stdout.trim()).toBe('fake reply')
+  })
+
+  test('should warn about housing only after two matching reads and clear the warning once there is room', async () => {
+    // Arrange
+    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const recording = join(directory, 'recording.jsonl')
+    const populations = ['10/25', '23/25', '', '2A/25', '23/25', '23/25', '23/25', '23/30', '23/30']
+    const lines = populations.map((population, index) =>
+      JSON.stringify({ captureTimeNs: (index + 1) * NS_PER_SECOND, text: { population } })
+    )
+
+    await writeFile(recording, `${lines.join('\n')}\n`)
+
+    // Act
+    const { stdout } = await familiar('replay', 'app/examples/aoe2-housing.ts', recording)
+
+    // Assert
+    expect(stdout.trim().split('\n')).toStrictEqual([
+      '5000000000 say Build a house: population 23/25',
+      '9000000000 say',
+    ])
+  })
+
+  test('should replay a recording without the engine', async () => {
+    // Arrange
+    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const recording = join(directory, 'recording.jsonl')
+
+    await writeFile(
+      recording,
+      `${JSON.stringify({ captureTimeNs: 1, text: { counter: 'one' } })}\n${JSON.stringify({ captureTimeNs: 2, text: { counter: 'two' } })}\n`
+    )
+
+    // Act
+    const { stdout } = await familiar('replay', 'app/runtime/tests/fixtures/reflex-wakes.ts', recording)
+
+    // Assert
+    expect(stdout.trim().split('\n')).toStrictEqual(['1 wake nothing good', '2 wake nothing good'])
   })
 })

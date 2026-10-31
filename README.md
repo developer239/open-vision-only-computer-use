@@ -12,13 +12,15 @@ bun run familiar help                                    # the commands an agent
 
 `ask` runs Claude Code on Haiku at medium effort. Set `FAMILIAR_MODEL` and `FAMILIAR_EFFORT` to change that. Any agent that can run shell commands and read images can use the commands directly.
 
-An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of the mark. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
+A goal that means watching for something becomes a reflex: a small TypeScript file the agent writes, which reads named screen regions as text at a low rate and only uses the cloud when it has to. It can show the user a message for free, or wake the agent, which starts a new turn of the same conversation. Turns run one at a time, wakes that arrive meanwhile become one turn, and wake turns are at least 30 seconds apart. Every tick is recorded, and `familiar replay` runs a reflex on a recording with no engine. See `app/examples/aoe2-housing.ts`.
+
+An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of that mark, by its id. For text, `familiar read` gives the exact box directly. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
 
 ## How it fits together
 
 - `app/engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
 - `app/runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
-- `app/cli/` is the command line app. `familiar.ts` is what agents call, and `server.ts` is the child process that holds the marks and passes commands to the engine over a local port.
+- `app/cli/` is the command line app. `familiar.ts` is what agents call, and `server.ts` is the child process that owns marks, reflexes and agent turns and passes commands to the engine, over a local port.
 
 They exchange newline-delimited JSON over the child's stdin and stdout, typed in `app/engine/src/Protocol.h` and `app/runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
 

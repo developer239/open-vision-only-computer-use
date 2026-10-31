@@ -84,9 +84,20 @@ export interface ILookResult {
   region: IRegion
   imageWidth: number
   imageHeight: number
+  captureTimeNs: number
+}
+
+export interface ITextLine extends IRegion {
+  text: string
+}
+
+export interface IReadResult {
+  captureTimeNs: number
+  regions: Record<string, ITextLine[]>
 }
 
 export type Command =
   // Notes reach the user but stay out of looks, where they would hide the screen.
   | { command: 'show'; items: DrawItem[]; notes: DrawItem[]; actions: Action[] }
   | { command: 'look'; path: string; region: IRegion | null; hasGrid: boolean }
+  | { command: 'read'; regions: Record<string, IRegion> }

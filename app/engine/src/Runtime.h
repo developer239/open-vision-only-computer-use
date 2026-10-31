@@ -13,6 +13,7 @@
 #include "Input.h"
 #include "Latest.h"
 #include "Protocol.h"
+#include "Queue.h"
 
 namespace familiar {
 
@@ -42,6 +43,13 @@ class Runtime final {
   const std::vector<std::int64_t>& latenciesNs() const noexcept;
 
  private:
+  // Looking and reading take long enough to delay input, so they run apart from
+  // it. Items are what was on the overlay when the command arrived.
+  struct Observation {
+    nlohmann::json command;
+    std::vector<DrawItem> items;
+  };
+
   Runtime(
       SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
       const DesktopRect& shows
@@ -50,18 +58,18 @@ class Runtime final {
   void writeLoop(const std::stop_token& stop);
   void readLoop(const std::stop_token& stop);
   void handleLine(const std::string& line);
+  void observeLoop(const std::stop_token& stop);
   void handleCommand(const nlohmann::json& command);
   nlohmann::json show(const nlohmann::json& command);
-  nlohmann::json look(const nlohmann::json& command);
+  nlohmann::json observe(const Observation& observation);
 
   SDL_Process* process_;
   Input& input_;
   Latest<Frame>& newestFrame_;
   DesktopRect shows_;
   Latest<Snapshot> snapshots_;
-  // The runtime waits for each response before its next command, so this slot
-  // never overwrites one.
-  Latest<std::string> responses_;
+  Queue<std::string> responses_;
+  Queue<Observation> observations_;
   std::vector<DrawItem> shownItems_;
   Latest<DrawList> drawLists_;
   std::vector<std::int64_t> latenciesNs_;
@@ -69,6 +77,7 @@ class Runtime final {
   bool didExit_ = false;
   std::jthread writer_;
   std::jthread reader_;
+  std::jthread observer_;
 };
 
 // The clock of every captureTimeNs, and of the latency measured against it.
