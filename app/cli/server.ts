@@ -22,10 +22,22 @@ const PANEL: IColor = { r: 0, g: 0, b: 0, a: 220 }
 const TEXT_SCALE = 2
 const LINE_HEIGHT = 18
 const SAY_COLUMNS = 70
-const SAY_MARGIN = 40
+// Below the bar games tend to keep along the top of the screen.
+const SAY_X = 40
+const SAY_Y = 120
+const TRAIL_MS = 6000
+const AGENT_MESSAGE_MS = 45_000
+const AGENT_MESSAGES_KEPT = 3
+const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
 
 interface IMark extends IRegion {
   label: string
+}
+
+interface IMessage {
+  text: string
+  // A reflex owns its message until it changes it, so only the agent's expire.
+  isFromAgent: boolean
 }
 
 interface IResponse {
@@ -45,7 +57,9 @@ const reflexes = new Map<number, IReflexProcess>()
 const wakes = new Map<string, number>()
 const sessionId = crypto.randomUUID()
 const asks: { prompt: string; resolve: (reply: string) => void; reject: (error: Error) => void }[] = []
-let sayLines: string[] = []
+const messages = new Map<string, IMessage>()
+const trail: IMark[] = []
+let nextAgentMessage = 1
 let nextId = 1
 let nextMark = 1
 let nextReflex = 1
@@ -99,19 +113,56 @@ const markItems = (): DrawItem[] =>
     { type: 'text', x, y: y + height + 2, text: label, color: MAGENTA, scale: TEXT_SCALE, background: PANEL },
   ])
 
+// Marks the agent is done with stay a moment, so the user can follow what it did.
+const trailItems = (): DrawItem[] =>
+  trail.flatMap(({ x, y, width, height, label }): DrawItem[] => [
+    { type: 'rect', x, y, width, height, color: GREEN, isFilled: false },
+    { type: 'text', x, y: y + height + 2, text: label, color: GREEN, scale: TEXT_SCALE, background: PANEL },
+  ])
+
 const sayItems = (): DrawItem[] =>
-  sayLines.map((text, index) => ({
-    type: 'text',
-    x: SAY_MARGIN,
-    y: SAY_MARGIN + index * LINE_HEIGHT,
-    text,
-    color: WHITE,
-    scale: TEXT_SCALE,
-    background: PANEL,
-  }))
+  [...messages.values()]
+    .flatMap(({ text }) => wrap(text))
+    .map((text, index) => ({
+      type: 'text',
+      x: SAY_X,
+      y: SAY_Y + index * LINE_HEIGHT,
+      text,
+      color: WHITE,
+      scale: TEXT_SCALE,
+      background: PANEL,
+    }))
 
 const show = (actions: Action[] = []): Promise<unknown> =>
-  send({ command: 'show', items: markItems(), notes: sayItems(), actions })
+  send({ command: 'show', items: markItems(), notes: [...trailItems(), ...sayItems()], actions })
+
+const leaveTrail = (mark: IMark): void => {
+  trail.push(mark)
+  setTimeout(() => {
+    trail.splice(trail.indexOf(mark), 1)
+    void show()
+  }, TRAIL_MS)
+}
+
+const sayAsAgent = (text: string): void => {
+  const key = `agent-${nextAgentMessage}`
+  nextAgentMessage += 1
+
+  messages.set(key, { text, isFromAgent: true })
+  setTimeout(() => {
+    if (messages.delete(key)) {
+      void show()
+    }
+  }, AGENT_MESSAGE_MS)
+
+  const agentKeys = [...messages].filter(([, { isFromAgent }]) => isFromAgent).map(([agentKey]) => agentKey)
+
+  agentKeys.slice(0, -AGENT_MESSAGES_KEPT).forEach((oldKey) => messages.delete(oldKey))
+}
+
+const clearAgentMessages = (): void => {
+  ;[...messages].filter(([, { isFromAgent }]) => isFromAgent).forEach(([key]) => messages.delete(key))
+}
 
 const runAgentTurn = async (prompt: string): Promise<string> => {
   const session = hasSession ? ['--resume', sessionId] : ['--session-id', sessionId]
@@ -138,7 +189,7 @@ const runAgentTurn = async (prompt: string): Promise<string> => {
       '',
       '--strict-mcp-config',
     ],
-    { cwd: REPOSITORY, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' }
+    { cwd: REPOSITORY, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit', windowsHide: true }
   )
 
   const reply = await new Response(agent.stdout as ReadableStream).text()
@@ -206,17 +257,24 @@ const startReflex = async (name: string, source: string): Promise<{ id: number; 
 
   const recording = join(DIRECTORY, `reflex-${id}.jsonl`)
   const log = join(DIRECTORY, `reflex-${id}.log`)
-  const child = Bun.spawn([process.execPath, 'run', join(import.meta.dir, 'reflex-runner.ts'), path, recording], {
-    stdin: 'ignore',
-    stdout: Bun.file(log),
-    stderr: Bun.file(log),
-    onExit: (_, exitCode) => {
-      // Stopping a reflex removes it first, so only a failure is still here.
-      if (reflexes.delete(id)) {
-        wake(`Reflex ${id} (${path}) stopped by itself with code ${exitCode}. Its log is ${log}.`)
-      }
-    },
-  })
+  const child = Bun.spawn(
+    [process.execPath, 'run', join(import.meta.dir, 'reflex-runner.ts'), path, recording, String(id)],
+    {
+      stdin: 'ignore',
+      stdout: Bun.file(log),
+      stderr: Bun.file(log),
+      windowsHide: true,
+      onExit: (_, exitCode) => {
+        // Stopping a reflex removes it first, so only a failure is still here.
+        messages.delete(`reflex-${id}`)
+        void show()
+
+        if (reflexes.delete(id)) {
+          wake(`Reflex ${id} (${path}) stopped by itself with code ${exitCode}. Its log is ${log}.`)
+        }
+      },
+    }
+  )
 
   reflexes.set(id, { path, recording, process: child })
 
@@ -254,14 +312,25 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
       return { id }
     }
     case 'clear':
+      marks.forEach(leaveTrail)
       marks.clear()
-      sayLines = []
 
       return show()
-    case 'say':
-      sayLines = args.text === '' ? [] : wrap(args.text as string)
+    case 'say': {
+      const text = args.text as string
+
+      if (args.reflex === undefined && text === '') {
+        clearAgentMessages()
+      } else if (args.reflex === undefined) {
+        sayAsAgent(text)
+      } else if (text === '') {
+        messages.delete(`reflex-${args.reflex as string}`)
+      } else {
+        messages.set(`reflex-${args.reflex as string}`, { text, isFromAgent: false })
+      }
 
       return show()
+    }
     case 'click': {
       const mark = marks.get(args.id as number)
       if (!mark) {
@@ -269,6 +338,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
       }
 
       marks.delete(args.id as number)
+      leaveTrail(mark)
 
       return show([
         { type: 'move-to', x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 },
@@ -306,6 +376,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
     case 'status':
       return {
         reflexes: [...reflexes].map(([id, { path, recording }]) => ({ id, path, recording })),
+        messages: [...messages.values()].map(({ text }) => text),
         agentTurns,
         wakeTurns,
         wakesWaiting: wakes.size,

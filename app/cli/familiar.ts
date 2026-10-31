@@ -15,6 +15,7 @@ const LOG_PATH = join(DIRECTORY, 'engine.log')
 const START_TIMEOUT_MS = 15_000
 const START_POLL_MS = 100
 const REGION_NUMBERS = 4
+const MS_PER_SECOND = 1000
 
 const call = async (name: string, args: unknown = {}): Promise<unknown> => {
   // An agent turn takes as long as it takes.
@@ -66,7 +67,7 @@ const start = async (engineOptions: string[]): Promise<void> => {
   const log = openSync(LOG_PATH, 'w')
   const engine = Bun.spawn(
     [ENGINE, ...engineOptions, '--', process.execPath, 'run', join(import.meta.dir, 'server.ts')],
-    { stdio: ['ignore', log, log], detached: true }
+    { stdio: ['ignore', log, log], detached: true, windowsHide: true }
   )
   engine.unref()
 
@@ -206,6 +207,9 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   click,
   read,
   status: () => call('status'),
+  wait: async ([seconds]) => {
+    await Bun.sleep(Number(seconds) * MS_PER_SECOND)
+  },
   reflex,
   replay,
   type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),

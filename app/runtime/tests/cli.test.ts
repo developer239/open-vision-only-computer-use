@@ -95,6 +95,25 @@ const waitForTurns = async (agentLog: string, count: number, startedMs = Date.no
   return waitForTurns(agentLog, count, startedMs)
 }
 
+const readMessages = async (): Promise<string[]> => {
+  const { stdout } = await familiar('status')
+
+  return (JSON.parse(stdout) as { messages: string[] }).messages
+}
+
+const waitForMessage = async (message: string, startedMs = Date.now()): Promise<void> => {
+  if ((await readMessages()).includes(message)) {
+    return
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`'${message}' never appeared`)
+  }
+
+  await Bun.sleep(POLL_MS)
+  await waitForMessage(message, startedMs)
+}
+
 describe('[cli] Familiar', () => {
   afterEach(async () => {
     await familiar('stop')
@@ -341,6 +360,28 @@ describe('[cli] Familiar', () => {
 
     // Assert
     expect(stdout.trim()).toBe('30000000000 say I cannot read the population counter')
+  })
+
+  test('should show several messages at once and keep those of a reflex when the agent clears its own', async () => {
+    // Arrange
+    await startOnSavedFrame()
+
+    const { stdout } = await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-says.ts')
+    const { id } = JSON.parse(stdout) as { id: number }
+
+    await waitForMessage('from the reflex')
+
+    // Act
+    await familiar('say', 'first')
+    await familiar('say', 'second')
+    const shown = await readMessages()
+    await familiar('say', '')
+    const afterClear = await readMessages()
+    await familiar('reflex', 'stop', String(id))
+
+    // Assert
+    expect(shown).toStrictEqual(['from the reflex', 'first', 'second'])
+    expect(afterClear).toStrictEqual(['from the reflex'])
   })
 
   test('should replay a recording without the engine', async () => {
