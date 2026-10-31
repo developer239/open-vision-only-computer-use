@@ -6,6 +6,7 @@ import type { IReadResult } from '../src/protocol'
 
 const PORT = '47712'
 const FRAME = 'app/runtime/tests/fixtures/ets2-night.bmp'
+const TEXT_FRAME = 'app/runtime/tests/fixtures/text.bmp'
 const FRAME_WIDTH = 960
 const FRAME_HEIGHT = 620
 const IMAGE_LONG_EDGE = 1568
@@ -38,12 +39,12 @@ const familiar = async (...args: string[]): Promise<IResult> => {
   return { exitCode: await child.exited, stdout, stderr }
 }
 
-const startOnSavedFrame = async (): Promise<{ actionsPath: string; overlayPath: string }> => {
+const startOnSavedFrame = async (frame = FRAME): Promise<{ actionsPath: string; overlayPath: string }> => {
   const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
   const actionsPath = join(directory, 'actions.jsonl')
   const overlayPath = join(directory, 'overlay.bmp')
 
-  await familiar('start', '--overlay-out', overlayPath, '--frame-in', FRAME, '--actions-out', actionsPath)
+  await familiar('start', '--overlay-out', overlayPath, '--frame-in', frame, '--actions-out', actionsPath)
 
   return { actionsPath, overlayPath }
 }
@@ -218,20 +219,20 @@ describe('[cli] Familiar', () => {
 
   test('should read text with its place on the screen', async () => {
     // Arrange
-    await startOnSavedFrame()
+    await startOnSavedFrame(TEXT_FRAME)
 
     // Act
-    const { stdout } = await familiar('read', '700', '460', '260', '30')
+    const { stdout } = await familiar('read', '50', '10', '300', '80')
 
     // Assert
     const { regions, captureTimeNs } = JSON.parse(stdout) as IReadResult
     const line = regions.region?.find(({ text }) => text.includes('Larissa'))
 
     expect(captureTimeNs).toBeGreaterThan(0)
-    expect(line?.x).toBeGreaterThan(780)
-    expect(line?.x).toBeLessThan(900)
-    expect(line?.y).toBeGreaterThan(460)
-    expect(line?.y).toBeLessThan(490)
+    expect(line?.x).toBeGreaterThan(90)
+    expect(line?.x).toBeLessThan(110)
+    expect(line?.y).toBeGreaterThan(25)
+    expect(line?.y).toBeLessThan(50)
   })
 
   test('should start resumed agent turns from reflex wakes, one at a time', async () => {
@@ -287,7 +288,7 @@ describe('[cli] Familiar', () => {
     // Arrange
     const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
     const recording = join(directory, 'recording.jsonl')
-    const populations = ['10/25', '23/25', '', '2A/25', '23/25', '23/25', '23/25', '23/30', '23/30']
+    const populations = ['10/25', '23/25', '', '2A/25', '120/15', '120/15', '23/25', '23/25', '23/30', '23/30']
     const lines = populations.map((population, index) =>
       JSON.stringify({ captureTimeNs: (index + 1) * NS_PER_SECOND, text: { population } })
     )
@@ -299,9 +300,26 @@ describe('[cli] Familiar', () => {
 
     // Assert
     expect(stdout.trim().split('\n')).toStrictEqual([
-      '5000000000 say Build a house: population 23/25',
-      '9000000000 say',
+      '7000000000 say Build a house: population 23/25',
+      '10000000000 say',
     ])
+  })
+
+  test('should tell the user when the population cannot be read for a while', async () => {
+    // Arrange
+    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const recording = join(directory, 'recording.jsonl')
+    const lines = Array.from({ length: 31 }, (_, index) =>
+      JSON.stringify({ captureTimeNs: (index + 1) * NS_PER_SECOND, text: { population: '' } })
+    )
+
+    await writeFile(recording, `${lines.join('\n')}\n`)
+
+    // Act
+    const { stdout } = await familiar('replay', 'app/examples/aoe2-housing.ts', recording)
+
+    // Assert
+    expect(stdout.trim()).toBe('30000000000 say I cannot read the population counter')
   })
 
   test('should replay a recording without the engine', async () => {
