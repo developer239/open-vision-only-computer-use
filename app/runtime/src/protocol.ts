@@ -114,3 +114,4 @@ export type Command =
   | { command: 'show'; items: DrawItem[]; notes: DrawItem[]; actions: Action[] }
   | { command: 'look'; path: string; region: IRegion | null; hasGrid: boolean }
   | { command: 'read'; regions: Record<string, IRegion> }
+  | { command: 'capture'; isOn: boolean }

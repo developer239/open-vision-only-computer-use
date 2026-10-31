@@ -2,9 +2,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <expected>
+#include <format>
+#include <functional>
+#include <mutex>
 #include <optional>
 #include <memory>
 #include <print>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +26,7 @@
 #include "Latest.h"
 #include "Overlay.h"
 #include "Runtime.h"
+#include "Speech.h"
 #include "robot/Robot.h"
 
 namespace familiar {
@@ -33,6 +39,8 @@ constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
 constexpr double kNsPerMs = 1'000'000.0;
 constexpr auto kPanicKey = robot::Key::F12;
+constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
+constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 
 constexpr std::string_view kUsage =
     "Usage: familiar [options] -- <command> [args...]\n"
@@ -42,7 +50,9 @@ constexpr std::string_view kUsage =
     "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model\n"
     "  --allow-input             let the script use the real mouse and keyboard; "
     "F12 stops everything\n"
-    "  --actions-out <file>      write the script's actions to a file instead";
+    "  --actions-out <file>      write the script's actions to a file instead\n"
+    "  --listen                  hear the microphone and report ctrl+shift+space\n"
+    "  --audio-in <file.wav>     hear this file instead of the microphone";
 
 struct Options {
   std::optional<std::string> overlayOut;
@@ -50,7 +60,9 @@ struct Options {
   std::optional<std::string> frameIn;
   std::optional<std::string> detector;
   std::optional<std::string> actionsOut;
+  std::optional<std::string> audioIn;
   bool allowsInput = false;
+  bool listens = false;
   std::vector<std::string> command;
 
   // The screen stays untouched when an image or an offscreen overlay is asked
@@ -74,6 +86,11 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       continue;
     }
 
+    if (argument == "--listen") {
+      options.listens = true;
+      continue;
+    }
+
     if (i + 1 == arguments.size()) return std::nullopt;
 
     i++;
@@ -88,6 +105,8 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       options.detector = arguments[i];
     } else if (argument == "--actions-out") {
       options.actionsOut = arguments[i];
+    } else if (argument == "--audio-in") {
+      options.audioIn = arguments[i];
     } else {
       return std::nullopt;
     }
@@ -219,7 +238,9 @@ class Pipeline final {
 int run(const Options& options) {
   SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
 
-  const auto subsystems = options.overlayOut ? SDL_INIT_EVENTS : SDL_INIT_VIDEO;
+  const auto subsystems =
+      (options.overlayOut ? SDL_INIT_EVENTS : SDL_INIT_VIDEO) |
+      (options.listens ? SDL_INIT_AUDIO : 0);
   if (!SDL_Init(subsystems)) {
     std::println(stderr, "Start SDL: {}", SDL_GetError());
     return 1;
@@ -267,9 +288,11 @@ int run(const Options& options) {
   };
   std::uint32_t monitorId = 0;
 
-  if (options.capturesScreen() || options.allowsInput) {
+  const auto watchesKeys = options.allowsInput || options.listens;
+
+  if (options.capturesScreen() || watchesKeys) {
     robot::SessionOptions sessionOptions;
-    sessionOptions.requireInputPermission = options.allowsInput;
+    sessionOptions.requireInputPermission = watchesKeys;
 
     auto created = robot::Session::create(sessionOptions);
     if (!created) {
@@ -304,31 +327,50 @@ int run(const Options& options) {
     };
   }
 
+  // Set once the runtime exists. Keys pressed before then have nobody to tell.
+  std::atomic<Runtime*> hotkeyTarget = nullptr;
+
   // The panic key comes first: nothing may act before it can be stopped.
-  std::jthread panicKey;
+  std::jthread keyWatcher;
 
   // Runs on every way out, before the thread is joined, which would otherwise
   // never return.
-  struct PanicKeyStop {
+  struct KeyWatcherStop {
     robot::Session* session;
 
-    ~PanicKeyStop() {
+    ~KeyWatcherStop() {
       if (session) session->eventTap().stop();
     }
   };
 
-  const PanicKeyStop panicKeyStop{.session = options.allowsInput ? session.get() : nullptr};
+  const KeyWatcherStop keyWatcherStop{.session = watchesKeys ? session.get() : nullptr};
 
-  if (options.allowsInput) {
-    panicKey = std::jthread([&session] {
-      const auto started = session->eventTap().start([](const robot::InputEvent& event) {
+  if (watchesKeys) {
+    keyWatcher = std::jthread([&session, &hotkeyTarget] {
+      std::set<robot::Key> held;
+      const auto started = session->eventTap().start([&](const robot::InputEvent& event) {
         const auto key = std::get_if<robot::KeyEvent>(&event);
+        if (!key) return;
 
-        if (key && key->down && key->key == kPanicKey) requestQuit();
+        if (!key->down) {
+          held.erase(key->key);
+          return;
+        }
+
+        if (key->key == kPanicKey) requestQuit();
+
+        const auto isFirstPress = held.insert(key->key).second;
+        const auto runtime = hotkeyTarget.load();
+
+        if (isFirstPress && runtime && key->key == robot::Key::Space &&
+            held.contains(robot::Key::LeftControl) &&
+            held.contains(robot::Key::LeftShift)) {
+          runtime->sendEvent({{"event", "hotkey"}});
+        }
       });
 
       if (!started) {
-        std::println(stderr, "Panic key: {}", started.error().message);
+        std::println(stderr, "Watching keys: {}", started.error().message);
         requestQuit();
       }
     });
@@ -344,7 +386,22 @@ int run(const Options& options) {
   }
 
   Latest<Frame> newestFrame;
-  auto runtime = Runtime::start(options.command, *input, newestFrame, shows);
+  std::mutex captureMutex;
+  std::function<std::expected<void, std::string>(bool)> setCapture;
+  auto runtime = Runtime::start(
+      options.command,
+      *input,
+      newestFrame,
+      shows,
+      [&](const bool isOn) -> std::expected<void, std::string> {
+        const std::scoped_lock lock(captureMutex);
+
+        // The runtime could only ask this early by being very quick about it.
+        if (!setCapture) return {};
+
+        return setCapture(isOn);
+      }
+  );
   if (!runtime) {
     std::println(stderr, "{}", runtime.error());
     return 1;
@@ -353,9 +410,10 @@ int run(const Options& options) {
   Pipeline pipeline(**runtime, detector.get(), shows, newestFrame);
   std::vector<std::int64_t> captureAgesNs;
   std::optional<robot::WindowStream> capture;
+  bool isStopping = false;
   std::jthread clock;
 
-  if (options.capturesScreen()) {
+  const auto startCapture = [&]() -> std::expected<void, std::string> {
     auto stream = session->windows().streamMonitor(
         monitorId,
         {},
@@ -383,11 +441,51 @@ int run(const Options& options) {
         }
     );
     if (!stream) {
-      std::println(stderr, "Start capture: {}", stream.error().message);
-      return 1;
+      return std::unexpected(std::format("Start capture: {}", stream.error().message));
     }
 
     capture = std::move(*stream);
+
+    return {};
+  };
+
+  const std::function<std::expected<void, std::string>(bool)> switchCapture =
+      [&](const bool isOn) -> std::expected<void, std::string> {
+    // A saved image or test run has nothing to turn off.
+    if (!options.capturesScreen()) return {};
+
+    if (isStopping || isOn == capture.has_value()) return {};
+
+    if (!isOn) {
+      capture->stop();
+      capture.reset();
+      newestFrame.tryTake();
+
+      return {};
+    }
+
+    if (const auto started = startCapture(); !started) return started;
+
+    const auto deadline = std::chrono::steady_clock::now() + kFirstFrameTimeout;
+
+    while (!newestFrame.peek() && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(kFirstFramePollInterval);
+    }
+
+    return {};
+  };
+
+  {
+    const std::scoped_lock lock(captureMutex);
+
+    setCapture = switchCapture;
+  }
+
+  if (options.capturesScreen()) {
+    if (const auto started = startCapture(); !started) {
+      std::println(stderr, "{}", started.error());
+      return 1;
+    }
   } else {
     clock = std::jthread([&pipeline, source](const std::stop_token& stop) {
       auto next = std::chrono::steady_clock::now();
@@ -402,6 +500,25 @@ int run(const Options& options) {
     });
   }
 
+  std::unique_ptr<SpeechListener> speech;
+
+  if (options.listens || options.audioIn) {
+    const auto onSpeech = [&runtime](const std::string& path) {
+      (*runtime)->sendEvent({{"event", "speech"}, {"path", path}});
+    };
+    auto listener = options.audioIn
+                        ? SpeechListener::fromFile(*options.audioIn, onSpeech)
+                        : SpeechListener::fromMicrophone(onSpeech);
+    if (!listener) {
+      std::println(stderr, "{}", listener.error());
+      return 1;
+    }
+
+    speech = std::move(*listener);
+  }
+
+  hotkeyTarget = runtime->get();
+
   std::int64_t renders = 0;
   SDL_Event event;
 
@@ -415,12 +532,21 @@ int run(const Options& options) {
     }
   }
 
+  hotkeyTarget = nullptr;
+  speech.reset();
+
   if (clock.joinable()) {
     clock.request_stop();
     clock.join();
   }
 
-  if (capture) capture->stop();
+  {
+    const std::scoped_lock lock(captureMutex);
+
+    isStopping = true;
+
+    if (capture) capture->stop();
+  }
 
   pipeline.stop();
 

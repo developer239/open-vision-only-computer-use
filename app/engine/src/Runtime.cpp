@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <format>
 #include <print>
+#include <utility>
 
 #include "Look.h"
 
@@ -65,7 +66,7 @@ Uint32 drawListEvent() {
 
 std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
     const std::vector<std::string>& command, Input& input,
-    Latest<Frame>& newestFrame, const DesktopRect& shows
+    Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture
 ) {
   std::vector<const char*> arguments;
   arguments.reserve(command.size() + 1);
@@ -108,18 +109,19 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
   }
 
   return std::unique_ptr<Runtime>(
-      new Runtime(process, input, newestFrame, shows)
+      new Runtime(process, input, newestFrame, shows, std::move(setCapture))
   );
 }
 
 Runtime::Runtime(
     SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
-    const DesktopRect& shows
+    const DesktopRect& shows, SetCapture setCapture
 )
     : process_(process),
       input_(input),
       newestFrame_(newestFrame),
       shows_(shows),
+      setCapture_(std::move(setCapture)),
       writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
       reader_([this](const std::stop_token& stop) { readLoop(stop); }),
       observer_([this](const std::stop_token& stop) { observeLoop(stop); }) {}
@@ -130,6 +132,10 @@ Runtime::~Runtime() {
 }
 
 void Runtime::send(const Snapshot& snapshot) { snapshots_.publish(snapshot); }
+
+void Runtime::sendEvent(const nlohmann::json& event) {
+  responses_.push(event.dump());
+}
 
 std::optional<DrawList> Runtime::takeDrawList() {
   return drawLists_.tryTake();
@@ -309,12 +315,19 @@ nlohmann::json Runtime::show(const nlohmann::json& command) {
 }
 
 nlohmann::json Runtime::observe(const Observation& observation) {
-  const auto frame = newestFrame_.peek();
-  if (!frame) return {{"error", "No frame was captured yet"}};
-
   const auto& command = observation.command;
 
   try {
+    if (command.at("command") == "capture") {
+      const auto done = setCapture_(command.at("isOn").get<bool>());
+      if (!done) return {{"error", done.error()}};
+
+      return nlohmann::json::object();
+    }
+
+    const auto frame = newestFrame_.peek();
+    if (!frame) return {{"error", "No frame was captured yet"}};
+
     if (command.at("command") == "look") {
       const auto result = saveLook(
           *frame,

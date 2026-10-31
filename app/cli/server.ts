@@ -1,4 +1,5 @@
-import { mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Action, Command, DrawItem, IColor, ILookResult, IReadResult, IRegion } from '../runtime/src/protocol'
@@ -28,6 +29,19 @@ const SAY_Y = 120
 const TRAIL_MS = 6000
 const MONITOR_INTERVAL_MS = 1000
 const MS_PER_SECOND = 1000
+const LOGGED_RESULT_CHARACTERS = 300
+const AGENT_LOG = join(DIRECTORY, 'agent.log')
+// Seeing the screen costs the whole machine a copy of every frame, so it stops when nobody looks.
+const CAPTURE_IDLE_MS = Number(process.env.FAMILIAR_CAPTURE_IDLE_MS ?? 15_000)
+const CAPTURE_CHECK_MS = 1000
+const WHISPER = process.env.FAMILIAR_WHISPER ?? 'whisper-cli'
+const WHISPER_MODEL = process.env.FAMILIAR_WHISPER_MODEL ?? join(REPOSITORY, 'models/ggml-base.en.bin')
+const IS_SILENT = process.env.FAMILIAR_SILENT === '1'
+const LISTENING_MS = 10_000
+const WAKE_PHRASE = /\b(?:hey|hi|okay|ok)[,\s]+famil\w*[,.!?:\s]*/iu
+const VOICE_MESSAGE = 'voice'
+const VOICE_PROMPT =
+  'The user said this out loud. Look at the screen if it helps. Reply in one or two short spoken sentences without any formatting, and keep them on screen with say too:'
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
@@ -41,6 +55,22 @@ interface IMonitorValue {
   // Where the text is, so the agent knows where to click. Absent until first read.
   box?: IRegion
   secondsOld: number
+}
+
+interface IAgentBlock {
+  type: string
+  text?: string
+  thinking?: string
+  name?: string
+  input?: { command?: string }
+  content?: unknown
+}
+
+interface IAgentEvent {
+  type: string
+  result?: string
+  total_cost_usd?: number
+  message?: { content?: IAgentBlock[] }
 }
 
 interface IMessage {
@@ -81,6 +111,12 @@ let lastWakeMs = 0
 let agent: Bun.Subprocess | undefined
 let hasSession = false
 let isTurnActive = false
+let isCapturing = true
+let lastObservedMs = 0
+let listeningUntilMs = 0
+let isSpeaking = false
+let isTranscribing = false
+let heardWhileBusy: string | undefined
 
 // The engine answers in its own order: input in the order sent, observations whenever they finish.
 const send = async <TResult>(command: Command): Promise<TResult> => {
@@ -175,9 +211,34 @@ const clearAgentMessages = (): void => {
   ;[...messages].filter(([, { isFromAgent }]) => isFromAgent).forEach(([key]) => messages.delete(key))
 }
 
+const switchCapture = (isOn: boolean): Promise<unknown> => {
+  isCapturing = isOn
+
+  return send({ command: 'capture', isOn })
+}
+
+// Resolves once a current frame is in.
+const observe = async <TResult>(command: Command): Promise<TResult> => {
+  lastObservedMs = Date.now()
+
+  if (!isCapturing) {
+    await switchCapture(true)
+  }
+
+  return send<TResult>(command)
+}
+
+const stopIdleCapture = (): void => {
+  const isNeeded = isTurnActive || reflexes.size > 0 || monitorRegions.size > 0
+
+  if (isCapturing && !isNeeded && Date.now() - lastObservedMs > CAPTURE_IDLE_MS) {
+    void switchCapture(false)
+  }
+}
+
 const readMonitors = async (): Promise<void> => {
   if (monitorRegions.size > 0) {
-    const { regions } = await send<IReadResult>({ command: 'read', regions: Object.fromEntries(monitorRegions) })
+    const { regions } = await observe<IReadResult>({ command: 'read', regions: Object.fromEntries(monitorRegions) })
 
     for (const [name, lines] of Object.entries(regions)) {
       const [first, ...rest] = lines
@@ -212,9 +273,70 @@ const monitorValues = (): Record<string, IMonitorValue> =>
     })
   )
 
+const describeBlock = (block: IAgentBlock): string | undefined => {
+  switch (block.type) {
+    case 'text':
+      return block.text
+    case 'thinking':
+      return block.thinking ? `(thinking) ${block.thinking}` : undefined
+    case 'tool_use':
+      return `> ${block.name} ${block.input?.command ?? JSON.stringify(block.input)}`
+    case 'tool_result': {
+      const result = typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? '')
+
+      // A screenshot is a wall of base64 that nobody can read.
+      if (result.includes('"type":"image"')) {
+        return '  [image]'
+      }
+
+      return `  ${result.slice(0, LOGGED_RESULT_CHARACTERS)}`
+    }
+    default:
+      return undefined
+  }
+}
+
+// The whole conversation stays readable with familiar log while the turn runs.
+const logAgent = (text: string): void => {
+  appendFileSync(AGENT_LOG, `${text}\n`)
+}
+
+const readAgentEvents = async (stdout: ReadableStream<Uint8Array>): Promise<string> => {
+  let reply = ''
+  let received = ''
+
+  for await (const chunk of stdout) {
+    received += new TextDecoder().decode(chunk)
+
+    const lines = received.split('\n')
+    received = lines.pop() ?? ''
+
+    for (const line of lines.filter(Boolean)) {
+      const event = JSON.parse(line) as IAgentEvent
+
+      if (event.type === 'result') {
+        reply = event.result ?? ''
+        logAgent(`[turn finished${event.total_cost_usd === undefined ? '' : `, $${event.total_cost_usd.toFixed(4)}`}]`)
+      }
+
+      event.message?.content?.forEach((block) => {
+        const description = describeBlock(block)
+
+        if (description) {
+          logAgent(description)
+        }
+      })
+    }
+  }
+
+  return reply
+}
+
 const runAgentTurn = async (prompt: string): Promise<string> => {
   const session = hasSession ? ['--resume', sessionId] : ['--session-id', sessionId]
   agentTurns += 1
+
+  logAgent(`\n=== turn ${agentTurns}: ${prompt}`)
 
   agent = Bun.spawn(
     [
@@ -236,11 +358,14 @@ const runAgentTurn = async (prompt: string): Promise<string> => {
       '--setting-sources',
       '',
       '--strict-mcp-config',
+      '--output-format',
+      'stream-json',
+      '--verbose',
     ],
     { cwd: REPOSITORY, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit', windowsHide: true }
   )
 
-  const reply = await new Response(agent.stdout as ReadableStream).text()
+  const reply = await readAgentEvents(agent.stdout as ReadableStream<Uint8Array>)
   const exitCode = await agent.exited
   agent = undefined
 
@@ -297,6 +422,129 @@ const wake = (text: string): void => {
 }
 
 // The source comes with the request, as the agent may be on another machine.
+const stopListening = (): void => {
+  listeningUntilMs = 0
+  messages.delete(VOICE_MESSAGE)
+}
+
+const startListening = (): Promise<unknown> => {
+  listeningUntilMs = Date.now() + LISTENING_MS
+  messages.set(VOICE_MESSAGE, { text: 'Listening...', isFromAgent: false })
+
+  setTimeout(() => {
+    if (Date.now() >= listeningUntilMs && messages.has(VOICE_MESSAGE)) {
+      stopListening()
+      void show()
+    }
+  }, LISTENING_MS)
+
+  return show()
+}
+
+const speak = async (text: string): Promise<void> => {
+  if (IS_SILENT) {
+    return
+  }
+
+  isSpeaking = true
+
+  const command =
+    process.platform === 'win32'
+      ? [
+          'powershell',
+          '-NoProfile',
+          '-Command',
+          'Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($env:FAMILIAR_SAY)',
+        ]
+      : ['say', text]
+
+  await Bun.spawn(command, {
+    env: { ...process.env, FAMILIAR_SAY: text },
+    stdin: 'ignore',
+    stdout: 'ignore',
+    windowsHide: true,
+  }).exited
+
+  isSpeaking = false
+}
+
+const actOnSpeech = async (heard: string): Promise<void> => {
+  const wakePhrase = WAKE_PHRASE.exec(heard)
+  const isListening = Date.now() < listeningUntilMs
+  const goal = wakePhrase ? heard.slice(wakePhrase.index + wakePhrase[0].length).trim() : heard
+
+  logAgent(`[heard] ${heard}`)
+
+  if (!wakePhrase && !isListening) {
+    return
+  }
+
+  if (goal === '') {
+    await startListening()
+    return
+  }
+
+  stopListening()
+  await show()
+
+  const reply = await new Promise<string>((resolve, reject) => {
+    asks.push({ prompt: `${VOICE_PROMPT} ${goal}`, resolve, reject })
+    void pump()
+  })
+
+  await speak(reply)
+}
+
+const transcribe = async (path: string): Promise<string> => {
+  const whisper = Bun.spawn([WHISPER, '-m', WHISPER_MODEL, '-f', path, '-nt', '-np', '-l', 'en'], {
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'ignore',
+    windowsHide: true,
+  })
+  const text = await new Response(whisper.stdout).text()
+
+  await whisper.exited
+  await unlink(path).catch(() => undefined)
+
+  // Whisper writes sounds in brackets, such as [BLANK_AUDIO].
+  return text.replaceAll(/\[[^\]]*\]|\([^)]*\)/gu, '').trim()
+}
+
+// Only the newest speech matters: a backlog would answer things said long ago.
+const hear = async (path: string): Promise<void> => {
+  if (isSpeaking) {
+    return
+  }
+
+  if (isTranscribing) {
+    heardWhileBusy = path
+    return
+  }
+
+  isTranscribing = true
+
+  const heard = await transcribe(path).catch((error: unknown) => {
+    console.error(error)
+
+    return ''
+  })
+
+  isTranscribing = false
+
+  if (heard) {
+    void actOnSpeech(heard).catch(console.error)
+  }
+
+  const next = heardWhileBusy
+
+  heardWhileBusy = undefined
+
+  if (next) {
+    await hear(next)
+  }
+}
+
 const startReflex = async (name: string, source: string): Promise<{ id: number; recording: string }> => {
   const id = nextReflex
   nextReflex += 1
@@ -344,14 +592,14 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
     case 'look':
       looks += 1
 
-      return send<ILookResult>({
+      return observe<ILookResult>({
         command: 'look',
         path: join(DIRECTORY, `look-${looks}.png`),
         region: (args.region as IRegion | undefined) ?? null,
         hasGrid: args.hasGrid === true,
       })
     case 'read':
-      return send<IReadResult>({ command: 'read', regions: args.regions as Record<string, IRegion> })
+      return observe<IReadResult>({ command: 'read', regions: args.regions as Record<string, IRegion> })
     case 'mark': {
       const id = nextMark
       nextMark += 1
@@ -428,6 +676,19 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 
       return {}
     }
+    case 'log': {
+      const from = args.from as number
+      const file = Bun.file(AGENT_LOG)
+      const size = (await file.exists()) ? file.size : 0
+
+      return {
+        text: await file
+          .slice(from, size)
+          .text()
+          .catch(() => ''),
+        next: size,
+      }
+    }
     case 'wake':
       wake(args.text as string)
 
@@ -453,6 +714,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
         wakeTurns,
         wakesWaiting: wakes.size,
         isTurnActive,
+        isCapturing,
       }
     default:
       throw new Error(`Unknown command '${name}'`)
@@ -460,7 +722,9 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 }
 
 mkdirSync(DIRECTORY, { recursive: true })
+writeFileSync(AGENT_LOG, '')
 void readMonitors().catch(console.error)
+setInterval(stopIdleCapture, CAPTURE_CHECK_MS)
 
 Bun.serve({
   hostname: '127.0.0.1',
@@ -506,6 +770,18 @@ for await (const chunk of Bun.stdin.stream()) {
   received = lines.pop() ?? ''
 
   for (const line of lines) {
+    if (line.includes('"event":')) {
+      const { event, path } = JSON.parse(line) as { event: string; path?: string }
+
+      if (event === 'hotkey') {
+        void startListening()
+      } else if (path) {
+        void hear(path)
+      }
+
+      continue
+    }
+
     // Everything else is a snapshot, which nothing here needs yet.
     if (!line.includes('"id":')) {
       continue

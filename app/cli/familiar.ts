@@ -16,6 +16,7 @@ const START_TIMEOUT_MS = 15_000
 const START_POLL_MS = 100
 const REGION_NUMBERS = 4
 const MS_PER_SECOND = 1000
+const LOG_POLL_MS = 300
 
 const call = async (name: string, args: unknown = {}): Promise<unknown> => {
   // An agent turn takes as long as it takes.
@@ -181,6 +182,24 @@ const tap = (args: string[]): Promise<unknown> => {
   return call('tap', { x, y, width, height, label, ...(isRight ? { button: 'right' } : {}) })
 }
 
+// Runs until the engine stops or the user does.
+const followLog = async (): Promise<void> => {
+  const follow = (from: number): void => {
+    void call('log', { from }).then(
+      (result) => {
+        const { text, next } = result as { text: string; next: number }
+
+        process.stdout.write(text)
+        setTimeout(() => follow(next), LOG_POLL_MS)
+      },
+      () => process.exit(0)
+    )
+  }
+
+  follow(0)
+  await new Promise(() => undefined)
+}
+
 const click = ([id, button]: string[]): Promise<unknown> => {
   if (id === undefined || Number.isNaN(Number(id))) {
     throw new Error('click takes the id printed by mark')
@@ -235,6 +254,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   tap,
   read,
   status: () => call('status'),
+  log: followLog,
   wait: async ([seconds]) => {
     await Bun.sleep(Number(seconds) * MS_PER_SECOND)
   },

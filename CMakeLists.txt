@@ -61,6 +61,7 @@ add_executable(familiar
     app/engine/src/Look.cpp
     app/engine/src/Overlay.cpp
     app/engine/src/Runtime.cpp
+    app/engine/src/Speech.cpp
 )
 
 if(APPLE)

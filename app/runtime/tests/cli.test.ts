@@ -18,6 +18,8 @@ const WAKE_COOLDOWN_MS = '100'
 const AGENT_TURN_TIMEOUT_MS = 15_000
 const POLL_MS = 50
 const NS_PER_SECOND = 1_000_000_000
+const SPEECH = 'app/runtime/tests/fixtures/speech.wav'
+const WHISPER_EXTENSION = process.platform === 'win32' ? '.cmd' : '.sh'
 let env: Record<string, string | undefined> = { ...process.env, FAMILIAR_PORT: PORT }
 
 interface IAgentTurn {
@@ -93,6 +95,21 @@ const waitForTurns = async (agentLog: string, count: number, startedMs = Date.no
   await Bun.sleep(POLL_MS)
 
   return waitForTurns(agentLog, count, startedMs)
+}
+
+const waitForCapture = async (isOn: boolean, startedMs = Date.now()): Promise<void> => {
+  const { stdout } = await familiar('status')
+
+  if ((JSON.parse(stdout) as { isCapturing: boolean }).isCapturing === isOn) {
+    return
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`Capture never became ${isOn}`)
+  }
+
+  await Bun.sleep(POLL_MS)
+  await waitForCapture(isOn, startedMs)
 }
 
 const readMessages = async (): Promise<string[]> => {
@@ -440,6 +457,66 @@ describe('[cli] Familiar', () => {
     expect(monitors.city?.box.x).toBeGreaterThan(90)
     expect(monitors.city?.box.x).toBeLessThan(110)
     expect(stopped.stdout).not.toContain('monitors')
+  })
+
+  test('should stop capturing when nothing needs the screen and start again for a look', async () => {
+    // Arrange
+    env = { ...env, FAMILIAR_CAPTURE_IDLE_MS: '0' }
+    await startOnSavedFrame()
+    await waitForCapture(false)
+
+    // Act
+    const { exitCode } = await familiar('look')
+    const { stdout } = await familiar('status')
+
+    // Assert
+    expect(exitCode).toBe(0)
+    expect((JSON.parse(stdout) as { isCapturing: boolean }).isCapturing).toBe(true)
+  })
+
+  test('should start an agent turn from speech that begins with the wake phrase', async () => {
+    // Arrange
+    const agentLog = await useFakeAgent()
+
+    env = {
+      ...env,
+      FAMILIAR_WHISPER: `${import.meta.dir}/fixtures/fake-whisper${WHISPER_EXTENSION}`,
+      FAMILIAR_SILENT: '1',
+      FAKE_WHISPER_TEXT: 'Hey Familiar, where do I go?',
+    }
+
+    // Act
+    await familiar(
+      'start',
+      '--frame-in',
+      TEXT_FRAME,
+      '--overlay-out',
+      join(await mkdtemp(join(tmpdir(), 'familiar-')), 'o.bmp'),
+      '--audio-in',
+      SPEECH
+    )
+    const [turn] = await waitForTurns(agentLog, 1)
+
+    // Assert
+    const prompt = turn?.args[turn.args.indexOf('-p') + 1]
+
+    expect(prompt).toContain('where do I go?')
+    expect(prompt).not.toContain('Familiar,')
+  })
+
+  test('should keep the thinking of the agent in its log', async () => {
+    // Arrange
+    await useFakeAgent()
+    await startOnSavedFrame()
+
+    // Act
+    await familiar('ask', 'anything')
+    const log = await Bun.file(join(tmpdir(), 'familiar', 'agent.log')).text()
+
+    // Assert
+    expect(log).toContain('anything')
+    expect(log).toContain('fake thought')
+    expect(log).toContain('$0.0010')
   })
 
   test('should replay a recording without the engine', async () => {

@@ -3,8 +3,9 @@ import { KEY } from '../runtime/src/protocol'
 export const HELP = `See and use this computer through the screen. Coordinates are screen points.
 Run each command by itself, exactly as written here, without && or ; or pipes. Other shell commands are not available.
 
-  bun run familiar start [--allow-input]   start the engine (F12 stops everything); once per session
+  bun run familiar start [--allow-input] [--listen]  start the engine (F12 stops everything); once per session
   bun run familiar stop
+  bun run familiar log                     follow what the agent is thinking and doing
   bun run familiar status                  reflexes running, text shown to the user, agent turns used
   bun run familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
   bun run familiar read x y w h            read the text in a region, with the exact box of each line

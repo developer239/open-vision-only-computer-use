@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +18,9 @@
 
 namespace familiar {
 
+// Turns screen capture on, returning once a new frame is in, or off.
+using SetCapture = std::function<std::expected<void, std::string>(bool isOn)>;
+
 // The child process running the TypeScript side, usually bun. Keeping it out of
 // this process means a garbage collection pause, a blocking script or a crash
 // can never freeze the overlay, and scripts restart without reloading models.
@@ -24,7 +28,7 @@ class Runtime final {
  public:
   static std::expected<std::unique_ptr<Runtime>, std::string> start(
       const std::vector<std::string>& command, Input& input,
-      Latest<Frame>& newestFrame, const DesktopRect& shows
+      Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture
   );
 
   ~Runtime();
@@ -34,6 +38,8 @@ class Runtime final {
   Runtime& operator=(Runtime&&) = delete;
 
   void send(const Snapshot& snapshot);
+  // Tells the runtime something happened, such as a hotkey or speech.
+  void sendEvent(const nlohmann::json& event);
   std::optional<DrawList> takeDrawList();
 
   // Ends the process if it is still running and waits for it. Returns its exit
@@ -52,7 +58,7 @@ class Runtime final {
 
   Runtime(
       SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
-      const DesktopRect& shows
+      const DesktopRect& shows, SetCapture setCapture
   );
 
   void writeLoop(const std::stop_token& stop);
@@ -67,6 +73,7 @@ class Runtime final {
   Input& input_;
   Latest<Frame>& newestFrame_;
   DesktopRect shows_;
+  SetCapture setCapture_;
   Latest<Snapshot> snapshots_;
   Queue<std::string> responses_;
   Queue<Observation> observations_;
