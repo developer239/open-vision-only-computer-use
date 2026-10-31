@@ -196,7 +196,9 @@ class Pipeline final {
           .objects = std::move(*objects),
       });
 
-      next += kDetectionInterval;
+      // Measured from now when detection overran, so that a stall is not followed
+      // by a burst that catches up on detections nobody needs any more.
+      next = std::max(next + kDetectionInterval, std::chrono::steady_clock::now());
       std::this_thread::sleep_until(next);
     }
   }
