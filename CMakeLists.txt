@@ -43,19 +43,19 @@ FetchContent_Declare(onnxruntime
 FetchContent_MakeAvailable(SDL3 json robot onnxruntime)
 
 add_executable(familiar
-    apps/engine/src/main.cpp
-    apps/engine/src/Detector.cpp
-    apps/engine/src/Frame.cpp
-    apps/engine/src/Input.cpp
-    apps/engine/src/Overlay.cpp
-    apps/engine/src/Runtime.cpp
+    app/engine/src/main.cpp
+    app/engine/src/Detector.cpp
+    app/engine/src/Frame.cpp
+    app/engine/src/Input.cpp
+    app/engine/src/Overlay.cpp
+    app/engine/src/Runtime.cpp
 )
 
 if(APPLE)
-    target_sources(familiar PRIVATE apps/engine/src/OverlayWindow.mac.mm apps/engine/src/Frame.mac.mm)
+    target_sources(familiar PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm)
     target_link_libraries(familiar PRIVATE "-framework AppKit" "-framework CoreVideo")
 elseif(WIN32)
-    target_sources(familiar PRIVATE apps/engine/src/OverlayWindow.win.cpp apps/engine/src/Frame.win.cpp)
+    target_sources(familiar PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp)
 else()
     message(FATAL_ERROR "Familiar supports macOS and Windows")
 endif()
