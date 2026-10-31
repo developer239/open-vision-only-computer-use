@@ -7,5 +7,5 @@ await onSnapshot(({ frameId }) => {
     process.exit(0)
   }
 
-  return [{ type: 'rect', x: 100, y: 50, width: 20, height: 20, color: MAGENTA, isFilled: true }]
+  return { items: [{ type: 'rect', x: 100, y: 50, width: 20, height: 20, color: MAGENTA, isFilled: true }] }
 })

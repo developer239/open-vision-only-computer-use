@@ -46,6 +46,7 @@ add_executable(familiar
     engine/src/main.cpp
     engine/src/Detector.cpp
     engine/src/Frame.cpp
+    engine/src/Input.cpp
     engine/src/Overlay.cpp
     engine/src/Runtime.cpp
 )

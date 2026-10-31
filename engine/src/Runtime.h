@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "Input.h"
 #include "Latest.h"
 #include "Protocol.h"
 
@@ -20,7 +21,7 @@ namespace familiar {
 class Runtime final {
  public:
   static std::expected<std::unique_ptr<Runtime>, std::string> start(
-      const std::vector<std::string>& command
+      const std::vector<std::string>& command, Input& input
   );
 
   ~Runtime();
@@ -39,13 +40,14 @@ class Runtime final {
   const std::vector<std::int64_t>& latenciesNs() const noexcept;
 
  private:
-  explicit Runtime(SDL_Process* process);
+  Runtime(SDL_Process* process, Input& input);
 
   void writeLoop(const std::stop_token& stop);
   void readLoop(const std::stop_token& stop);
   void handleLine(const std::string& line);
 
   SDL_Process* process_;
+  Input& input_;
   Latest<Snapshot> snapshots_;
   Latest<DrawList> drawLists_;
   std::vector<std::int64_t> latenciesNs_;

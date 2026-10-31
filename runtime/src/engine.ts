@@ -1,11 +1,11 @@
-import type { DrawItem, IDrawList, ISnapshot } from './protocol'
+import type { IReply, ISnapshot, IWireReply } from './protocol'
 
 // stdout carries the protocol, so a stray console.log would corrupt it.
 console.log = console.error
 
 // Runs once per snapshot. While it is busy the engine keeps going and newer
 // snapshots replace older ones, so scripts always see the present.
-export const onSnapshot = async (draw: (snapshot: ISnapshot) => DrawItem[] | Promise<DrawItem[]>): Promise<void> => {
+export const onSnapshot = async (handle: (snapshot: ISnapshot) => IReply | Promise<IReply>): Promise<void> => {
   const decoder = new TextDecoder()
   let pending = ''
 
@@ -22,8 +22,9 @@ export const onSnapshot = async (draw: (snapshot: ISnapshot) => DrawItem[] | Pro
 
     const snapshot = JSON.parse(newest) as ISnapshot
     const { frameId, captureTimeNs } = snapshot
-    const list: IDrawList = { frameId, captureTimeNs, items: await draw(snapshot) }
+    const { items, actions = [] } = await handle(snapshot)
+    const reply: IWireReply = { frameId, captureTimeNs, items, actions }
 
-    process.stdout.write(`${JSON.stringify(list)}\n`)
+    process.stdout.write(`${JSON.stringify(reply)}\n`)
   }
 }

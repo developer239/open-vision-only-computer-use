@@ -15,5 +15,5 @@ await onSnapshot(() => {
     process.exit(0)
   }
 
-  return []
+  return { items: [] }
 })

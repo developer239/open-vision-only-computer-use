@@ -8,9 +8,11 @@ const SWEEP_WIDTH = 500
 await onSnapshot(({ frameId }) => {
   const x = 200 + ((frameId % FRAMES_PER_SWEEP) / FRAMES_PER_SWEEP) * SWEEP_WIDTH
 
-  return [
-    { type: 'rect', x, y: 200, width: 160, height: 90, color: TRANSLUCENT_GREEN, isFilled: true },
-    { type: 'rect', x, y: 200, width: 160, height: 90, color: GREEN, isFilled: false },
-    { type: 'text', x, y: 186, text: `familiar frame ${frameId}`, color: GREEN },
-  ]
+  return {
+    items: [
+      { type: 'rect', x, y: 200, width: 160, height: 90, color: TRANSLUCENT_GREEN, isFilled: true },
+      { type: 'rect', x, y: 200, width: 160, height: 90, color: GREEN, isFilled: false },
+      { type: 'text', x, y: 186, text: `familiar frame ${frameId}`, color: GREEN },
+    ],
+  }
 })

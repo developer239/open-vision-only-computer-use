@@ -21,11 +21,15 @@ build/familiar --overlay-out frame.bmp -- bun run script.ts  # no screen access,
 bun tools/fetch-detector.ts rfdetr_nano                      # download a detector into models/
 build/familiar --detector models/rfdetr_nano.onnx -- bun run examples/show-detections.ts
 build/familiar --overlay-out out.bmp --frame-in in.bmp --detector models/rfdetr_nano.onnx -- bun run script.ts  # test on a saved image
+build/familiar --detector models/rfdetr_nano.onnx --allow-input -- bun run examples/decide-and-point.ts  # needs llama-server
+build/familiar --overlay-out out.bmp --actions-out actions.jsonl -- bun run script.ts  # record actions instead of performing them
 bun run test
 ```
 
 On exit the engine prints its frame counts and timings as one line of JSON.
 
 Detection runs on the GPU through ONNX Runtime's WebGPU provider at up to 10 times a second, and scripts receive the objects in each snapshot. The test that runs it is skipped unless the model has been downloaded.
+
+Scripts return what to draw and what to do. Without `--allow-input` an action stops the engine with an error. With it, the engine performs actions in order, F12 stops everything, and keys still held are released on exit. `decide()` asks a local Gemma model through `llama-server` to pick one of a fixed set of options, and takes a few hundred milliseconds, so scripts run it alongside their frames rather than waiting for it.
 
 The engine captures the primary monitor and leaves its own overlay out of the frames. Screen capture works on macOS only for now, so on Windows only the `--overlay-out` mode runs. The overlay needs apps to be windowed or borderless, because it cannot draw over exclusive fullscreen.

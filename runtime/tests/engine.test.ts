@@ -89,6 +89,33 @@ describe('[engine] Runtime process', () => {
     expect(stats.frames).toBeGreaterThan(0)
   })
 
+  test('should record the actions of the script in order', async () => {
+    // Arrange
+    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const actionsPath = join(directory, 'actions.jsonl')
+
+    // Act
+    const { exitCode } = await runFixture('send-actions', ['--actions-out', actionsPath])
+
+    // Assert
+    const lines = (await readFile(actionsPath, 'utf8')).trim().split('\n')
+
+    expect(exitCode).toBe(0)
+    expect(lines.map((line) => JSON.parse(line))).toStrictEqual([
+      { type: 'move-to', x: 10, y: 20 },
+      { type: 'key-down', key: 0x1a },
+      { type: 'key-up', key: 0x1a },
+    ])
+  })
+
+  test('should exit with 1 when the script acts without being allowed to', async () => {
+    // Act
+    const { exitCode } = await runFixture('send-actions')
+
+    // Assert
+    expect(exitCode).toBe(1)
+  })
+
   test('should exit with the code of the script', async () => {
     // Act
     const { exitCode } = await runFixture('exit-with-code')

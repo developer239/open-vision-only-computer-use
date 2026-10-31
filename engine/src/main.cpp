@@ -17,6 +17,7 @@
 
 #include "Detector.h"
 #include "Frame.h"
+#include "Input.h"
 #include "Latest.h"
 #include "Overlay.h"
 #include "Runtime.h"
@@ -31,19 +32,25 @@ constexpr auto kDetectionInterval = std::chrono::milliseconds(100);
 constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
 constexpr double kNsPerMs = 1'000'000.0;
+constexpr auto kPanicKey = robot::Key::F12;
 
 constexpr std::string_view kUsage =
     "Usage: familiar [options] -- <command> [args...]\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
     "  --capture-out <file.bmp>  save the last frame captured from the screen\n"
     "  --frame-in <file.bmp>     use this image instead of the screen\n"
-    "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model";
+    "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model\n"
+    "  --allow-input             let the script use the real mouse and keyboard; "
+    "F12 stops everything\n"
+    "  --actions-out <file>      write the script's actions to a file instead";
 
 struct Options {
   std::optional<std::string> overlayOut;
   std::optional<std::string> captureOut;
   std::optional<std::string> frameIn;
   std::optional<std::string> detector;
+  std::optional<std::string> actionsOut;
+  bool allowsInput = false;
   std::vector<std::string> command;
 
   // The screen stays untouched when an image or an offscreen overlay is asked
@@ -62,6 +69,11 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       break;
     }
 
+    if (argument == "--allow-input") {
+      options.allowsInput = true;
+      continue;
+    }
+
     if (i + 1 == arguments.size()) return std::nullopt;
 
     i++;
@@ -74,6 +86,8 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       options.frameIn = arguments[i];
     } else if (argument == "--detector") {
       options.detector = arguments[i];
+    } else if (argument == "--actions-out") {
+      options.actionsOut = arguments[i];
     } else {
       return std::nullopt;
     }
@@ -81,6 +95,7 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
 
   if (options.command.empty()) return std::nullopt;
   if (options.captureOut && !options.capturesScreen()) return std::nullopt;
+  if (options.allowsInput && options.actionsOut) return std::nullopt;
 
   return options;
 }
@@ -232,15 +247,20 @@ int run(const Options& options) {
   };
   std::uint32_t monitorId = 0;
 
-  if (options.capturesScreen()) {
-    auto created = robot::Session::create();
+  if (options.capturesScreen() || options.allowsInput) {
+    robot::SessionOptions sessionOptions;
+    sessionOptions.requireInputPermission = options.allowsInput;
+
+    auto created = robot::Session::create(sessionOptions);
     if (!created) {
-      std::println(stderr, "Start capture: {}", created.error().message);
+      std::println(stderr, "Start session: {}", created.error().message);
       return 1;
     }
 
     session = std::move(*created);
+  }
 
+  if (options.capturesScreen()) {
     const auto monitors = session->screen().monitors();
     if (!monitors) {
       std::println(stderr, "List monitors: {}", monitors.error().message);
@@ -264,7 +284,34 @@ int run(const Options& options) {
     };
   }
 
-  auto runtime = Runtime::start(options.command);
+  // The panic key comes first: nothing may act before it can be stopped.
+  std::jthread panicKey;
+
+  if (options.allowsInput) {
+    panicKey = std::jthread([&session] {
+      const auto started = session->eventTap().start([](const robot::InputEvent& event) {
+        const auto key = std::get_if<robot::KeyEvent>(&event);
+
+        if (key && key->down && key->key == kPanicKey) requestQuit();
+      });
+
+      if (!started) {
+        std::println(stderr, "Panic key: {}", started.error().message);
+        requestQuit();
+      }
+    });
+  }
+
+  std::unique_ptr<Input> input;
+  if (options.allowsInput) {
+    input = std::make_unique<DesktopInput>(*session);
+  } else if (options.actionsOut) {
+    input = std::make_unique<RecordedInput>(*options.actionsOut);
+  } else {
+    input = std::make_unique<NoInput>();
+  }
+
+  auto runtime = Runtime::start(options.command, *input);
   if (!runtime) {
     std::println(stderr, "{}", runtime.error());
     return 1;
@@ -359,6 +406,11 @@ int run(const Options& options) {
   pipeline.stop();
 
   const auto exitCode = (*runtime)->stop();
+
+  if (panicKey.joinable()) {
+    session->eventTap().stop();
+    panicKey.join();
+  }
 
   std::println(
       "{}",

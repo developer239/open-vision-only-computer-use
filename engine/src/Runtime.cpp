@@ -13,6 +13,7 @@ namespace {
 // also the most it can add to one direction of a round trip.
 constexpr auto kPipePollInterval = std::chrono::milliseconds(1);
 constexpr std::size_t kReadChunkBytes = 4096;
+constexpr auto kExitGracePeriod = std::chrono::seconds(2);
 
 void requestQuit() {
   SDL_Event event{.type = SDL_EVENT_QUIT};
@@ -35,7 +36,7 @@ Uint32 drawListEvent() {
 }
 
 std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
-    const std::vector<std::string>& command
+    const std::vector<std::string>& command, Input& input
 ) {
   std::vector<const char*> arguments;
   arguments.reserve(command.size() + 1);
@@ -77,11 +78,12 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
     );
   }
 
-  return std::unique_ptr<Runtime>(new Runtime(process));
+  return std::unique_ptr<Runtime>(new Runtime(process, input));
 }
 
-Runtime::Runtime(SDL_Process* process)
+Runtime::Runtime(SDL_Process* process, Input& input)
     : process_(process),
+      input_(input),
       writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
       reader_([this](const std::stop_token& stop) { readLoop(stop); }) {}
 
@@ -103,11 +105,24 @@ int Runtime::stop() {
   if (writer_.joinable()) writer_.join();
   if (reader_.joinable()) reader_.join();
 
-  // A graceful kill on Windows sends Ctrl+Break to the whole console, including
-  // whoever started the engine, so a process still running is killed outright.
-  if (!didExit_) SDL_KillProcess(process_, true);
-
+  // Closing stdin asks the script to finish, so its cleanup runs. Only a script
+  // that ignores it is killed, and outright: a graceful kill on Windows sends
+  // Ctrl+Break to the whole console, including whoever started the engine.
   int exitCode = 0;
+
+  if (!didExit_) {
+    SDL_CloseIO(SDL_GetProcessInput(process_));
+
+    const auto deadline = std::chrono::steady_clock::now() + kExitGracePeriod;
+
+    while (!SDL_WaitProcess(process_, false, &exitCode) &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(kPipePollInterval);
+    }
+
+    SDL_KillProcess(process_, true);
+  }
+
   SDL_WaitProcess(process_, true, &exitCode);
 
   if (didBreakProtocol_) return 1;
@@ -173,7 +188,17 @@ void Runtime::readLoop(const std::stop_token& stop) {
 
 void Runtime::handleLine(const std::string& line) {
   try {
-    auto list = nlohmann::json::parse(line).get<DrawList>();
+    const auto reply = nlohmann::json::parse(line);
+    auto list = reply.get<DrawList>();
+
+    for (const auto& action : reply.at("actions")) {
+      if (const auto done = input_.perform(action); !done) {
+        std::println(stderr, "{}", done.error());
+        didBreakProtocol_ = true;
+        requestQuit();
+        return;
+      }
+    }
 
     latenciesNs_.push_back(nowNs() - list.captureTimeNs);
     drawLists_.publish(std::move(list));

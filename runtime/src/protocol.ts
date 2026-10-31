@@ -28,6 +28,33 @@ export type DrawItem =
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; color: IColor }
   | { type: 'text'; x: number; y: number; text: string; color: IColor }
 
-export interface IDrawList extends Pick<ISnapshot, 'frameId' | 'captureTimeNs'> {
+// USB HID usage ids, which name physical keys by position on any layout.
+export const KEY = {
+  A: 0x04,
+  D: 0x07,
+  E: 0x08,
+  Q: 0x14,
+  S: 0x16,
+  W: 0x1a,
+  ENTER: 0x28,
+  ESCAPE: 0x29,
+  TAB: 0x2b,
+  SPACE: 0x2c,
+} as const
+
+export type Key = (typeof KEY)[keyof typeof KEY]
+
+export type Action =
+  | { type: 'move-to'; x: number; y: number }
+  | { type: 'move-by'; dx: number; dy: number }
+  | { type: 'click'; button: 'left' | 'right' | 'middle' }
+  | { type: 'key-down'; key: Key }
+  | { type: 'key-up'; key: Key }
+  | { type: 'type-text'; text: string }
+
+export interface IReply {
   items: DrawItem[]
+  actions?: Action[]
 }
+
+export interface IWireReply extends Pick<ISnapshot, 'frameId' | 'captureTimeNs'>, Required<IReply> {}
