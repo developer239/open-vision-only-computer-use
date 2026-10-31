@@ -14,6 +14,10 @@ bun run familiar help                                    # the commands an agent
 
 A goal that means watching for something becomes a reflex: a small TypeScript file the agent writes, which reads named screen regions as text at a low rate and only uses the cloud when it has to. It can show the user a message for free, or wake the agent, which starts a new turn of the same conversation. Turns run one at a time, wakes that arrive meanwhile become one turn, and wake turns are at least 30 seconds apart. Every tick is recorded, and `familiar replay` runs a reflex on a recording with no engine. See `app/examples/aoe2-housing.ts`.
 
+An agent spends most of its steps checking things it already knows, so three things keep it from doing that. `familiar monitor` keeps reading a region once a second, and every command then prints its text, box and age. Reflexes can show several messages at once without replacing the agent's. And `memory/<app>.md`, ignored by git, is where an agent keeps the places and sequences it has confirmed, to `tap` them in one step next time.
+
+The agent and the screen can be on different machines: forward the port with SSH and the commands work the same, with images copied back. `ask` and wakes start the agent where the server runs, so they need Claude Code there.
+
 An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of that mark, by its id. For text, `familiar read` gives the exact box directly. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
 
 ## How it fits together
