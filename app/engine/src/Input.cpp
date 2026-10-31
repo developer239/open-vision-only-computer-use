@@ -2,10 +2,18 @@
 
 #include <format>
 #include <stdexcept>
+#include <thread>
 
 namespace familiar {
 
 namespace {
+
+// Games look at their input once per frame, so a press that starts and ends
+// between two frames never happened. These are about what a quick human does,
+// and leave room for a game running at 15 frames a second.
+constexpr auto kPressDuration = std::chrono::milliseconds(80);
+// Long enough for the program under the cursor to notice it arrived.
+constexpr auto kSettleAfterMove = std::chrono::milliseconds(50);
 
 robot::MouseButton mouseButton(const std::string& name) {
   if (name == "left") return robot::MouseButton::Left;
@@ -29,7 +37,8 @@ std::expected<void, std::string> done(
 DesktopInput::DesktopInput(robot::Session& session) : session_(session) {}
 
 DesktopInput::~DesktopInput() {
-  for (const auto key : heldKeys_) {
+  for (const auto& [key, pressedAt] : heldKeys_) {
+    (void)pressedAt;
     // Nothing more can be done about a failure while shutting down.
     (void)session_.keyboard().release(key);
   }
@@ -56,7 +65,15 @@ std::expected<void, std::string> DesktopInput::perform(
   }
 
   if (type == "click") {
-    return done(mouse.click(mouseButton(action.at("button").get<std::string>())));
+    const auto button = mouseButton(action.at("button").get<std::string>());
+
+    std::this_thread::sleep_for(kSettleAfterMove);
+
+    if (const auto pressed = done(mouse.press(button)); !pressed) return pressed;
+
+    std::this_thread::sleep_for(kPressDuration);
+
+    return done(mouse.release(button));
   }
 
   if (type == "type-text") {
@@ -67,12 +84,15 @@ std::expected<void, std::string> DesktopInput::perform(
     const auto key = static_cast<robot::Key>(action.at("key").get<std::uint16_t>());
 
     if (type == "key-down") {
-      heldKeys_.insert(key);
+      heldKeys_.insert_or_assign(key, std::chrono::steady_clock::now());
 
       return done(keyboard.press(key));
     }
 
-    heldKeys_.erase(key);
+    if (const auto held = heldKeys_.find(key); held != heldKeys_.end()) {
+      std::this_thread::sleep_until(held->second + kPressDuration);
+      heldKeys_.erase(held);
+    }
 
     return done(keyboard.release(key));
   }

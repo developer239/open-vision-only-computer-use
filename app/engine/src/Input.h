@@ -1,9 +1,10 @@
 #pragma once
 
+#include <chrono>
 #include <expected>
 #include <fstream>
 #include <memory>
-#include <set>
+#include <map>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -37,7 +38,7 @@ class DesktopInput final : public Input {
 
  private:
   robot::Session& session_;
-  std::set<robot::Key> heldKeys_;
+  std::map<robot::Key, std::chrono::steady_clock::time_point> heldKeys_;
 };
 
 // Writes actions to a file, one JSON line each, for tests and agents.
