@@ -1,22 +1,23 @@
 import { KEY } from '../runtime/src/protocol'
 
-export const HELP = `familiar: see and use this computer through the screen. Coordinates are screen points.
+export const HELP = `See and use this computer through the screen. Coordinates are screen points.
+Run each command by itself, exactly as written here, without && or ; or pipes. Other shell commands are not available.
 
-  familiar start [--allow-input]   start the engine (F12 stops everything); once per session
-  familiar stop
-  familiar status                  reflexes running, agent turns used
-  familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
-  familiar read x y w h            read the text in a region, with the exact box of each line
-  familiar mark x y w h <label>    draw a labelled box on the screen and print its id
-  familiar clear                   remove all marks and text
-  familiar say <text>              show text to the user on the screen
-  familiar click <id> [button]     click the center of a mark, and remove the mark
-  familiar type <text>             type text
-  familiar press <key>             press a key: ${Object.keys(KEY).join(' ')}
-  familiar reflex start <file>     run a reflex in the background and print its id
-  familiar reflex stop <id>
-  familiar replay <file> <recording>  run a reflex on a recording and print what it would do
-  familiar ask <goal>              give an agent a goal
+  bun run familiar start [--allow-input]   start the engine (F12 stops everything); once per session
+  bun run familiar stop
+  bun run familiar status                  reflexes running, agent turns used
+  bun run familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
+  bun run familiar read x y w h            read the text in a region, with the exact box of each line
+  bun run familiar mark x y w h <label>    draw a labelled box on the screen and print its id
+  bun run familiar clear                   remove all marks and text
+  bun run familiar say <text>              show text to the user on the screen
+  bun run familiar click <id> [button]     click the center of a mark, and remove the mark
+  bun run familiar type <text>             type text
+  bun run familiar press <key>             press a key: ${Object.keys(KEY).join(' ')}
+  bun run familiar reflex start <file>     run a reflex in the background and print its id
+  bun run familiar reflex stop <id>
+  bun run familiar replay <file> <recording>  run a reflex on a recording and print what it would do
+  bun run familiar ask <goal>              give an agent a goal
 
 To click something precisely:
   1. if it has text, read gives its exact box. Otherwise look --grid and use the grid labels

@@ -14,7 +14,7 @@ const AGENT = (process.env.FAMILIAR_AGENT ?? 'claude').split(' ')
 const MODEL = process.env.FAMILIAR_MODEL ?? 'claude-haiku-5-5'
 const EFFORT = process.env.FAMILIAR_EFFORT ?? 'medium'
 // A reflex waking on every tick must not turn into a cloud call on every tick.
-const AGENT_PROMPT = `You can see and use this computer with the "bun run familiar" command, already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.`
+const AGENT_PROMPT = `Familiar is already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.`
 const WAKE_COOLDOWN_MS = Number(process.env.FAMILIAR_WAKE_COOLDOWN_MS ?? 30_000)
 const MAGENTA: IColor = { r: 255, g: 0, b: 255, a: 255 }
 const WHITE: IColor = { r: 255, g: 255, b: 255, a: 255 }
@@ -130,9 +130,9 @@ const runAgentTurn = async (prompt: string): Promise<string> => {
       '--append-system-prompt',
       AGENT_PROMPT,
       '--tools',
-      'Bash,Read,Write,WebSearch',
+      'Bash,Read,Write,Edit,WebSearch',
       '--allowedTools',
-      'Bash(bun run familiar *) Read Write WebSearch',
+      'Bash(bun run familiar *) Read Write Edit WebSearch',
       // The agent needs Familiar's instructions, not those of whoever runs it.
       '--setting-sources',
       '',
