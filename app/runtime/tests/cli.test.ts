@@ -25,6 +25,7 @@ const OBJECT_SIZE = 24
 const OBJECT_AT = { x: 40, y: 40 }
 const OBJECT_MOVED_TO = { x: 75, y: 60 }
 const TRACKING_TEST_TIMEOUT_MS = 20_000
+const OCR_TEST_TIMEOUT_MS = 20_000
 const SPEECH = 'app/runtime/tests/fixtures/speech.wav'
 const WHISPER_EXTENSION = process.platform === 'win32' ? '.cmd' : '.sh'
 let env: Record<string, string | undefined> = { ...process.env, FAMILIAR_PORT: PORT }
@@ -467,23 +468,28 @@ describe('[cli] Familiar', () => {
     expect(look.exitCode).toBe(0)
   })
 
-  test('should read text with its place on the screen', async () => {
-    // Arrange
-    await startOnSavedFrame(TEXT_FRAME)
+  test(
+    'should read text with its place on the screen',
+    async () => {
+      // Arrange
+      await startOnSavedFrame(TEXT_FRAME)
 
-    // Act
-    const { stdout } = await familiar('read', '50', '10', '300', '80')
+      // Act
+      const { stdout } = await familiar('read', '50', '10', '300', '80')
 
-    // Assert
-    const { regions, captureTimeNs } = JSON.parse(stdout) as IReadResult
-    const line = regions.region?.find(({ text }) => text.includes('Larissa'))
+      // Assert
+      const { regions, captureTimeNs } = JSON.parse(stdout) as IReadResult
+      const line = regions.region?.find(({ text }) => text.includes('Larissa'))
 
-    expect(captureTimeNs).toBeGreaterThan(0)
-    expect(line?.x).toBeGreaterThan(90)
-    expect(line?.x).toBeLessThan(110)
-    expect(line?.y).toBeGreaterThan(25)
-    expect(line?.y).toBeLessThan(50)
-  })
+      expect(captureTimeNs).toBeGreaterThan(0)
+      expect(line?.x).toBeGreaterThan(90)
+      expect(line?.x).toBeLessThan(110)
+      expect(line?.y).toBeGreaterThan(25)
+      expect(line?.y).toBeLessThan(50)
+      // The first read loads the recognizer, which can take seconds on a cold machine.
+    },
+    OCR_TEST_TIMEOUT_MS
+  )
 
   test('should start resumed agent turns from reflex wakes, one at a time', async () => {
     // Arrange
