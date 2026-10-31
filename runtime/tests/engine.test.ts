@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const ENGINE = process.env.FAMILIAR_ENGINE ?? 'build/familiar'
+const FRAME_RATE = 60
+const STALL_SECONDS = 0.5
+const STALL_FRAMES = STALL_SECONDS * FRAME_RATE
+const BMP_PIXEL_OFFSET_FIELD = 10
+const BMP_HEIGHT_FIELD = 22
+const BMP_BYTES_PER_PIXEL = 4
+const OFFSCREEN_WIDTH = 640
+const OFFSCREEN_HEIGHT = 360
+
+interface IRun {
+  exitCode: number
+  stats: { frames: number; drawLists: number; renders: number }
+  imagePath: string
+}
+
+const runFixture = async (fixture: string): Promise<IRun> => {
+  const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+  const imagePath = join(directory, 'overlay.bmp')
+  const engine = Bun.spawn(
+    [ENGINE, '--overlay-out', imagePath, '--', process.execPath, 'run', `runtime/tests/fixtures/${fixture}.ts`],
+    { stderr: 'ignore' }
+  )
+  const output = await new Response(engine.stdout).text()
+
+  return { exitCode: await engine.exited, stats: JSON.parse(output), imagePath }
+}
+
+const readPixel = async (path: string, x: number, y: number): Promise<number[]> => {
+  const image = await readFile(path)
+  const pixels = image.readUInt32LE(BMP_PIXEL_OFFSET_FIELD)
+  const isTopDown = image.readInt32LE(BMP_HEIGHT_FIELD) < 0
+  const row = isTopDown ? y : OFFSCREEN_HEIGHT - 1 - y
+  const offset = pixels + (row * OFFSCREEN_WIDTH + x) * BMP_BYTES_PER_PIXEL
+
+  return [...image.subarray(offset, offset + BMP_BYTES_PER_PIXEL)].sort((left, right) => left - right)
+}
+
+describe('[engine] Runtime process', () => {
+  test('should draw what the script returns', async () => {
+    // Act
+    const { exitCode, stats, imagePath } = await runFixture('draw-square')
+
+    // Assert
+    expect(exitCode).toBe(0)
+    expect(stats.renders).toBeGreaterThan(0)
+    expect(await readPixel(imagePath, 110, 60)).toStrictEqual([0, 255, 255, 255])
+    expect(await readPixel(imagePath, 10, 10)).toStrictEqual([0, 0, 0, 0])
+  })
+
+  test('should keep producing frames while the script blocks its event loop', async () => {
+    // Act
+    const { exitCode, stats } = await runFixture('block-event-loop')
+
+    // Assert
+    expect(exitCode).toBe(0)
+    expect(stats.frames).toBeGreaterThanOrEqual(STALL_FRAMES * 0.9)
+    expect(stats.drawLists).toBeLessThan(stats.frames / 2)
+  })
+
+  test('should exit with the code of the script', async () => {
+    // Act
+    const { exitCode } = await runFixture('exit-with-code')
+
+    // Assert
+    expect(exitCode).toBe(7)
+  })
+
+  test('should exit with 1 when the script breaks the protocol', async () => {
+    // Act
+    const { exitCode, stats } = await runFixture('invalid-message')
+
+    // Assert
+    expect(exitCode).toBe(1)
+    expect(stats.drawLists).toBe(0)
+  })
+})

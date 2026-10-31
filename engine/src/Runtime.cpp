@@ -1,0 +1,185 @@
+#include "Runtime.h"
+
+#include <chrono>
+#include <cstdio>
+#include <format>
+#include <print>
+
+namespace familiar {
+
+namespace {
+
+// SDL's process pipes are non-blocking, so both loops poll them. This delay is
+// also the most it can add to one direction of a round trip.
+constexpr auto kPipePollInterval = std::chrono::milliseconds(1);
+constexpr std::size_t kReadChunkBytes = 4096;
+
+void requestQuit() {
+  SDL_Event event{.type = SDL_EVENT_QUIT};
+  SDL_PushEvent(&event);
+}
+
+}  // namespace
+
+std::int64_t nowNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch()
+  )
+      .count();
+}
+
+Uint32 drawListEvent() {
+  static const Uint32 event = SDL_RegisterEvents(1);
+
+  return event;
+}
+
+std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
+    const std::vector<std::string>& command
+) {
+  std::vector<const char*> arguments;
+  arguments.reserve(command.size() + 1);
+
+  for (const auto& argument : command) {
+    arguments.push_back(argument.c_str());
+  }
+
+  arguments.push_back(nullptr);
+
+  const auto properties = SDL_CreateProperties();
+  SDL_SetPointerProperty(
+      properties,
+      SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
+      arguments.data()
+  );
+  SDL_SetNumberProperty(
+      properties,
+      SDL_PROP_PROCESS_CREATE_STDIN_NUMBER,
+      SDL_PROCESS_STDIO_APP
+  );
+  SDL_SetNumberProperty(
+      properties,
+      SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER,
+      SDL_PROCESS_STDIO_APP
+  );
+  SDL_SetNumberProperty(
+      properties,
+      SDL_PROP_PROCESS_CREATE_STDERR_NUMBER,
+      SDL_PROCESS_STDIO_INHERITED
+  );
+
+  const auto process = SDL_CreateProcessWithProperties(properties);
+  SDL_DestroyProperties(properties);
+
+  if (!process) {
+    return std::unexpected(
+        std::format("Start '{}': {}", command.front(), SDL_GetError())
+    );
+  }
+
+  return std::unique_ptr<Runtime>(new Runtime(process));
+}
+
+Runtime::Runtime(SDL_Process* process)
+    : process_(process),
+      writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
+      reader_([this](const std::stop_token& stop) { readLoop(stop); }) {}
+
+Runtime::~Runtime() {
+  stop();
+  SDL_DestroyProcess(process_);
+}
+
+void Runtime::send(const Snapshot& snapshot) { snapshots_.publish(snapshot); }
+
+std::optional<DrawList> Runtime::takeDrawList() {
+  return drawLists_.tryTake();
+}
+
+int Runtime::stop() {
+  writer_.request_stop();
+  reader_.request_stop();
+
+  if (writer_.joinable()) writer_.join();
+  if (reader_.joinable()) reader_.join();
+
+  SDL_KillProcess(process_, false);
+
+  int exitCode = 0;
+  SDL_WaitProcess(process_, true, &exitCode);
+
+  return didBreakProtocol_ ? 1 : exitCode;
+}
+
+const std::vector<std::int64_t>& Runtime::latenciesNs() const noexcept {
+  return latenciesNs_;
+}
+
+void Runtime::writeLoop(const std::stop_token& stop) {
+  const auto stream = SDL_GetProcessInput(process_);
+
+  while (const auto snapshot = snapshots_.take(stop)) {
+    const auto line = nlohmann::json(*snapshot).dump() + "\n";
+    std::size_t written = 0;
+
+    while (written < line.size() && !stop.stop_requested()) {
+      written += SDL_WriteIO(
+          stream,
+          line.data() + written,
+          line.size() - written
+      );
+
+      if (written < line.size()) {
+        if (SDL_GetIOStatus(stream) != SDL_IO_STATUS_NOT_READY) return;
+
+        std::this_thread::sleep_for(kPipePollInterval);
+      }
+    }
+  }
+}
+
+void Runtime::readLoop(const std::stop_token& stop) {
+  const auto stream = SDL_GetProcessOutput(process_);
+  std::string pending;
+  char chunk[kReadChunkBytes];
+
+  while (!stop.stop_requested()) {
+    const auto count = SDL_ReadIO(stream, chunk, sizeof(chunk));
+
+    if (count == 0) {
+      if (SDL_GetIOStatus(stream) != SDL_IO_STATUS_NOT_READY) {
+        requestQuit();
+        return;
+      }
+
+      std::this_thread::sleep_for(kPipePollInterval);
+      continue;
+    }
+
+    pending.append(chunk, count);
+
+    for (auto end = pending.find('\n'); end != std::string::npos;
+         end = pending.find('\n')) {
+      handleLine(pending.substr(0, end));
+      pending.erase(0, end + 1);
+    }
+  }
+}
+
+void Runtime::handleLine(const std::string& line) {
+  try {
+    auto list = nlohmann::json::parse(line).get<DrawList>();
+
+    latenciesNs_.push_back(nowNs() - list.captureTimeNs);
+    drawLists_.publish(std::move(list));
+
+    SDL_Event event{.type = drawListEvent()};
+    SDL_PushEvent(&event);
+  } catch (const std::exception& error) {
+    std::println(stderr, "Runtime sent an invalid message: {}", error.what());
+    didBreakProtocol_ = true;
+    requestQuit();
+  }
+}
+
+}  // namespace familiar
