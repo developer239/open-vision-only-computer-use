@@ -10,7 +10,7 @@ using model = await startLocalModel()
 
 const describeScene = (objects: ITrackedObject[]): string =>
   objects
-    .map(({ label, confidence }, index) => `object_${index}: ${label}, confidence ${confidence.toFixed(2)}`)
+    .map(({ id, label, confidence }) => `object_${id}: ${label}, confidence ${confidence.toFixed(2)}`)
     .join('\n')
 
 // Decisions take far longer than a frame, so the overlay keeps showing the last
