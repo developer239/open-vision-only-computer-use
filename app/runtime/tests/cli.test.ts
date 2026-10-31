@@ -235,6 +235,28 @@ describe('[cli] Familiar', () => {
     ])
   })
 
+  test('should tap the center of a place in one step', async () => {
+    // Arrange
+    const { actionsPath } = await startOnSavedFrame()
+
+    // Act
+    await familiar('tap', '100', '200', '40', '20', 'known', 'button')
+    await familiar('tap', '--right', '300', '400', '40', '20', 'other')
+
+    // Assert
+    const actions = (await readFile(actionsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as unknown)
+
+    expect(actions).toStrictEqual([
+      { type: 'move-to', x: 120, y: 210 },
+      { type: 'click', button: 'left' },
+      { type: 'move-to', x: 320, y: 410 },
+      { type: 'click', button: 'right' },
+    ])
+  })
+
   test('should draw a mark on the overlay', async () => {
     // Arrange
     const { overlayPath } = await startOnSavedFrame()

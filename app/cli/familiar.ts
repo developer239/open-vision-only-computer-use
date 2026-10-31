@@ -168,6 +168,19 @@ const monitor = ([name, ...numbers]: string[]): Promise<unknown> => {
   return call('monitor', { name, region: { x, y, width, height } })
 }
 
+const tap = (args: string[]): Promise<unknown> => {
+  const isRight = args[0] === '--right'
+  const rest = isRight ? args.slice(1) : args
+  const [x, y, width, height] = rest.slice(0, REGION_NUMBERS).map(Number)
+  const label = rest.slice(REGION_NUMBERS).join(' ')
+
+  if ([x, y, width, height].some((value) => value === undefined || Number.isNaN(value)) || !label) {
+    throw new Error('tap takes x y w h and a label, optionally after --right')
+  }
+
+  return call('tap', { x, y, width, height, label, ...(isRight ? { button: 'right' } : {}) })
+}
+
 const click = ([id, button]: string[]): Promise<unknown> => {
   if (id === undefined || Number.isNaN(Number(id))) {
     throw new Error('click takes the id printed by mark')
@@ -219,6 +232,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   clear: () => call('clear'),
   say: (args) => call('say', { text: args.join(' ') }),
   click,
+  tap,
   read,
   status: () => call('status'),
   wait: async ([seconds]) => {

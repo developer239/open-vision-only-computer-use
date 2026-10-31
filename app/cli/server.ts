@@ -395,6 +395,16 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
         { type: 'click', button: (args.button as 'left' | 'right' | 'middle' | undefined) ?? 'left' },
       ])
     }
+    case 'tap': {
+      const { button, ...mark } = args as unknown as IMark & { button?: 'right' }
+
+      leaveTrail(mark)
+
+      return show([
+        { type: 'move-to', x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 },
+        { type: 'click', button: button ?? 'left' },
+      ])
+    }
     case 'act':
       return show(args.actions as Action[])
     case 'ask': {

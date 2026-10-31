@@ -12,6 +12,7 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar clear                   remove all marks; the user still sees them for a moment
   bun run familiar say <text>              add text for the user on the screen, up to 3 at a time for 45 seconds; say "" removes yours
   bun run familiar click <id> [button]     click the center of a mark, and remove the mark
+  bun run familiar tap [--right] x y w h <label>  click a place you already trust, in one step; the user sees it
   bun run familiar type <text>             type text
   bun run familiar press <key>             press a key or a combination such as ctrl+s: ${Object.keys(KEY).join(' ')}
   bun run familiar wait <seconds>          wait for something on screen to finish
@@ -30,6 +31,8 @@ To click something precisely:
 Marks show the user what you are doing, so label them with why. Several marks can be up at once, and a reflex's text is its own, so yours never replaces it.
 
 Set up monitors first for anything you will check repeatedly, such as resources or a counter. Every command you run then prints each monitor's text, its box and how many seconds old it is, once a second, so do not run read or look just to check a value. The box tells you where to click: mark it and click. A high age means it could not be read lately.
+
+Remember what you learn, so you never have to find it twice. Menus and buttons usually stay put, so keep memory/<app>.md, one file per app or game. If it exists, Read it before anything else. Write to it as you confirm things: the screen size, places as x y w h, sequences that worked ("villager, then build at x y, then house at x y"), hotkeys, and mistakes to avoid. Use tap for a remembered place without marking or looking, and check the result afterwards. If a remembered place turns out wrong, fix the file. Things that move, like units, do not belong there.
 
 To watch for something, do not keep looking. Write a reflex, one TypeScript file like this, importing only types:
   export const reflex = {
