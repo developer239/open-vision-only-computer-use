@@ -527,6 +527,34 @@ describe('[cli] Familiar', () => {
     expect(prompt).not.toContain('Familiar,')
   })
 
+  test('should accept the wake word alone and show what it heard while the agent works', async () => {
+    // Arrange
+    const agentLog = await useFakeAgent()
+
+    env = {
+      ...env,
+      FAMILIAR_WHISPER: `${import.meta.dir}/fixtures/fake-whisper${WHISPER_EXTENSION}`,
+      FAMILIAR_SILENT: '1',
+      FAKE_WHISPER_TEXT: 'Familiar, can you hear me?',
+    }
+
+    // Act
+    await familiar(
+      'start',
+      '--frame-in',
+      TEXT_FRAME,
+      '--overlay-out',
+      join(await mkdtemp(join(tmpdir(), 'familiar-')), 'o.bmp'),
+      '--audio-in',
+      SPEECH
+    )
+    await waitForMessage('Heard: can you hear me?')
+    const [turn] = await waitForTurns(agentLog, 1)
+
+    // Assert
+    expect(turn?.args[turn.args.indexOf('-p') + 1]).toContain('can you hear me?')
+  })
+
   test('should keep the thinking of the agent in its log', async () => {
     // Arrange
     await useFakeAgent()

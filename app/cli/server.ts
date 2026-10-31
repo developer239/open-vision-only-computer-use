@@ -38,14 +38,16 @@ const WHISPER = process.env.FAMILIAR_WHISPER ?? 'whisper-cli'
 const WHISPER_MODEL = process.env.FAMILIAR_WHISPER_MODEL ?? join(REPOSITORY, 'models/ggml-base.en.bin')
 const IS_SILENT = process.env.FAMILIAR_SILENT === '1'
 const LISTENING_MS = 10_000
-const WAKE_PHRASE = /\b(?:hey|hi|okay|ok)[,\s]+famil\w*[,.!?:\s]*/iu
+// Speech recognition writes this many ways, and people drop the greeting.
+const WAKE_PHRASE = /^\W*(?:(?:hey|hi|okay|ok)\W+)?famil\w*\W*|\b(?:hey|hi|okay|ok)\W+famil\w*\W*/iu
 const VOICE_MESSAGE = 'voice'
-const FOLLOW_UP_MS = 20_000
+const FOLLOW_UP_MS = 60_000
 const FOLLOW_UP_MINIMUM_WORDS = 3
 // Names that speech recognition would otherwise spell as whatever they sound like.
 const HEARING_HINT = process.env.FAMILIAR_HEARING_HINT ?? 'Hey Familiar.'
+const ACKNOWLEDGEMENT = 'Okay'
 const VOICE_PROMPT =
-  'The user said this out loud. If it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Then reply in one or two short spoken sentences without any formatting, and show them with say too:'
+  'The user said this out loud and is waiting to hear that you understood. Your very first action, before looking at anything, is say with one short sentence on what you understood and what you will do. Then, if it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Finish with say and one or two short sentences on the result. Everything you say is spoken aloud, so use no formatting and do not use say for anything else:'
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
@@ -99,7 +101,8 @@ const marks = new Map<number, IMark>()
 const reflexes = new Map<number, IReflexProcess>()
 const wakes = new Map<string, number>()
 const sessionId = crypto.randomUUID()
-const asks: { prompt: string; resolve: (reply: string) => void; reject: (error: Error) => void }[] = []
+const asks: { prompt: string; isVoice?: boolean; resolve: (reply: string) => void; reject: (error: Error) => void }[] =
+  []
 const messages = new Map<string, IMessage>()
 const written = new Map<number, { x: number; y: number; text: string }>()
 const monitorRegions = new Map<string, IRegion>()
@@ -120,7 +123,10 @@ let isTurnActive = false
 let isCapturing = true
 let lastObservedMs = 0
 let listeningUntilMs = 0
-let isSpeaking = false
+let speakers = 0
+let speech: Promise<unknown> = Promise.resolve()
+let isVoiceTurn = false
+let didSpeakThisTurn = false
 let isTranscribing = false
 let heardWhileBusy: string | undefined
 
@@ -421,7 +427,10 @@ const pump = async (): Promise<void> => {
   isTurnActive = true
 
   if (ask) {
+    isVoiceTurn = ask.isVoice === true
+    didSpeakThisTurn = false
     await runAgentTurn(ask.prompt).then(ask.resolve, ask.reject)
+    isVoiceTurn = false
   } else {
     const events = [...wakes].map(([text, count]) => (count > 1 ? `${text} (${count} times)` : text))
 
@@ -463,13 +472,7 @@ const startListening = (durationMs = LISTENING_MS): Promise<unknown> => {
   return show()
 }
 
-const speak = async (text: string): Promise<void> => {
-  if (IS_SILENT) {
-    return
-  }
-
-  isSpeaking = true
-
+const speakNow = async (text: string): Promise<void> => {
   const command =
     process.platform === 'win32'
       ? [
@@ -486,8 +489,21 @@ const speak = async (text: string): Promise<void> => {
     stdout: 'ignore',
     windowsHide: true,
   }).exited
+}
 
-  isSpeaking = false
+// One at a time and in order, with the microphone ignored so it does not hear itself.
+const speak = (text: string): void => {
+  if (IS_SILENT) {
+    return
+  }
+
+  speakers += 1
+  speech = speech
+    .then(() => speakNow(text))
+    .catch(console.error)
+    .finally(() => {
+      speakers -= 1
+    })
 }
 
 const actOnSpeech = async (heard: string): Promise<void> => {
@@ -508,14 +524,21 @@ const actOnSpeech = async (heard: string): Promise<void> => {
   }
 
   stopListening()
+  messages.set(VOICE_MESSAGE, { text: `Heard: ${goal}`, isFromAgent: false })
+  speak(ACKNOWLEDGEMENT)
   await show()
 
   const reply = await new Promise<string>((resolve, reject) => {
-    asks.push({ prompt: `${VOICE_PROMPT} ${goal}`, resolve, reject })
+    asks.push({ prompt: `${VOICE_PROMPT} ${goal}`, isVoice: true, resolve, reject })
     void pump()
   })
 
-  await speak(reply)
+  // An agent that never used say would otherwise leave the user waiting in silence.
+  if (!didSpeakThisTurn) {
+    speak(reply)
+  }
+
+  await speech
 
   // The user can carry on talking without saying the wake phrase again.
   await startListening(FOLLOW_UP_MS)
@@ -542,7 +565,7 @@ const transcribe = async (path: string): Promise<string> => {
 
 // Only the newest speech matters: a backlog would answer things said long ago.
 const hear = async (path: string): Promise<void> => {
-  if (isSpeaking) {
+  if (speakers > 0) {
     return
   }
 
@@ -663,6 +686,11 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
         clearAgentMessages()
       } else if (args.reflex === undefined) {
         sayAsAgent(text)
+
+        if (isVoiceTurn) {
+          didSpeakThisTurn = true
+          speak(text)
+        }
       } else if (text === '') {
         messages.delete(`reflex-${args.reflex as string}`)
       } else {
