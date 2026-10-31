@@ -9,9 +9,7 @@ const WHITE = { r: 255, g: 255, b: 255, a: 255 }
 using model = await startLocalModel()
 
 const describeScene = (objects: ITrackedObject[]): string =>
-  objects
-    .map(({ id, label, confidence }) => `object_${id}: ${label}, confidence ${confidence.toFixed(2)}`)
-    .join('\n')
+  objects.map(({ id, label, confidence }) => `object_${id}: ${label}, confidence ${confidence.toFixed(2)}`).join('\n')
 
 // Decisions take far longer than a frame, so the overlay keeps showing the last
 // one and a new decision only starts after the previous one finished.
