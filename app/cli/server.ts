@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { Action, Command, DrawItem, IColor, ILookResult, IReadResult, IRegion } from '../runtime/src/protocol'
 import { HELP } from './help'
 
@@ -195,9 +195,14 @@ const wake = (text: string): void => {
   void pump()
 }
 
-const startReflex = (path: string): { id: number; recording: string } => {
+// The source comes with the request, as the agent may be on another machine.
+const startReflex = async (name: string, source: string): Promise<{ id: number; recording: string }> => {
   const id = nextReflex
   nextReflex += 1
+
+  const path = join(DIRECTORY, `reflex-${id}-${name}`)
+
+  await Bun.write(path, source)
 
   const recording = join(DIRECTORY, `reflex-${id}.jsonl`)
   const log = join(DIRECTORY, `reflex-${id}.log`)
@@ -286,7 +291,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 
       return {}
     case 'reflex-start':
-      return startReflex(args.path as string)
+      return startReflex(args.name as string, args.source as string)
     case 'reflex-stop': {
       const reflex = reflexes.get(args.id as number)
       if (!reflex) {
@@ -328,6 +333,12 @@ Bun.serve({
       })
 
       return Response.json({})
+    }
+
+    if (name === 'image') {
+      const { name: file } = (await request.json()) as { name: string }
+
+      return new Response(Bun.file(join(DIRECTORY, basename(file))))
     }
 
     try {

@@ -1,8 +1,8 @@
 import { mkdirSync, openSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { KEY } from '../runtime/src/protocol'
-import type { Action, Key } from '../runtime/src/protocol'
+import type { Action, ILookResult } from '../runtime/src/protocol'
 import { HELP } from './help'
 import { loadReflex } from './reflex'
 import type { ISeen } from './reflex'
@@ -75,20 +75,37 @@ const start = async (engineOptions: string[]): Promise<void> => {
   }
 }
 
+// The server may be on another machine, through a tunnel, and the agent reads a local file.
+const fetchLook = async (result: unknown): Promise<unknown> => {
+  const look = result as ILookResult
+  const name = look.path.split(/[\\/]/u).at(-1) ?? ''
+  const path = join(DIRECTORY, name)
+
+  if (path === look.path) {
+    return look
+  }
+
+  const image = await fetch(`http://127.0.0.1:${PORT}/image`, { method: 'POST', body: JSON.stringify({ name }) })
+
+  await Bun.write(path, image)
+
+  return { ...look, path }
+}
+
 const look = async (args: string[]): Promise<unknown> => {
   const hasGrid = args.includes('--grid')
   const numbers = args.filter((arg) => arg !== '--grid').map(Number)
   const [x, y, width, height] = numbers
 
   if (numbers.length === 0) {
-    return call('look', { hasGrid })
+    return fetchLook(await call('look', { hasGrid }))
   }
 
   if (numbers.length !== 4 || numbers.some(Number.isNaN)) {
     throw new Error('look takes x y w h, or nothing for the whole screen')
   }
 
-  return call('look', { hasGrid, region: { x, y, width, height } })
+  return fetchLook(await call('look', { hasGrid, region: { x, y, width, height } }))
 }
 
 const mark = (args: string[]): Promise<unknown> => {
@@ -102,16 +119,19 @@ const mark = (args: string[]): Promise<unknown> => {
   return call('mark', { x, y, width, height, label })
 }
 
-const press = (name = ''): Promise<unknown> => {
-  const key = (KEY as Record<string, Key>)[name.toUpperCase()]
+const press = (combination = ''): Promise<unknown> => {
+  const keys = combination.split('+').map((name) => {
+    const key = KEY[name.toUpperCase()]
 
-  if (key === undefined) {
-    throw new Error(`Unknown key '${name}'. Keys: ${Object.keys(KEY).join(' ')}`)
-  }
+    if (key === undefined) {
+      throw new Error(`Unknown key '${name}'. Keys: ${Object.keys(KEY).join(' ')}`)
+    }
 
+    return key
+  })
   const actions: Action[] = [
-    { type: 'key-down', key },
-    { type: 'key-up', key },
+    ...keys.map((key): Action => ({ type: 'key-down', key })),
+    ...keys.toReversed().map((key): Action => ({ type: 'key-up', key })),
   ]
 
   return call('act', { actions })
@@ -143,7 +163,7 @@ const click = ([id, button]: string[]): Promise<unknown> => {
 
 const reflex = ([action, target]: string[]): Promise<unknown> => {
   if (action === 'start' && target) {
-    return call('reflex-start', { path: resolve(target) })
+    return call('reflex-start', { source: readFileSync(target, 'utf8'), name: basename(target) })
   }
 
   if (action === 'stop' && target) {

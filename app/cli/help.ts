@@ -13,7 +13,7 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar say <text>              show text to the user on the screen
   bun run familiar click <id> [button]     click the center of a mark, and remove the mark
   bun run familiar type <text>             type text
-  bun run familiar press <key>             press a key: ${Object.keys(KEY).join(' ')}
+  bun run familiar press <key>             press a key or a combination such as ctrl+s: ${Object.keys(KEY).join(' ')}
   bun run familiar reflex start <file>     run a reflex in the background and print its id
   bun run familiar reflex stop <id>
   bun run familiar replay <file> <recording>  run a reflex on a recording and print what it would do
@@ -26,7 +26,7 @@ To click something precisely:
   4. click the id of that mark
 Marks show the user what you are doing, so label them with why.
 
-To watch for something, do not keep looking. Write a reflex, a TypeScript file like this:
+To watch for something, do not keep looking. Write a reflex, one TypeScript file like this, importing only types:
   export const reflex = {
     rateHz: 1,                                                  // as low as the job allows
     regions: { population: { x: 10, y: 5, width: 80, height: 20 } }, // read these on every tick

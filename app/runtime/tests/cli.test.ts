@@ -179,6 +179,27 @@ describe('[cli] Familiar', () => {
     expect(stderr).toContain('No mark')
   })
 
+  test('should press a combination and release it in reverse', async () => {
+    // Arrange
+    const { actionsPath } = await startOnSavedFrame()
+
+    // Act
+    await familiar('press', 'ctrl+s')
+
+    // Assert
+    const actions = (await readFile(actionsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as unknown)
+
+    expect(actions).toStrictEqual([
+      { type: 'key-down', key: 0xe0 },
+      { type: 'key-down', key: 0x16 },
+      { type: 'key-up', key: 0x16 },
+      { type: 'key-up', key: 0xe0 },
+    ])
+  })
+
   test('should draw a mark on the overlay', async () => {
     // Arrange
     const { overlayPath } = await startOnSavedFrame()

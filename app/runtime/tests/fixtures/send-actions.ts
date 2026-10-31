@@ -1,7 +1,7 @@
 import { onSnapshot } from '../../src/engine'
-import { KEY } from '../../src/protocol'
 
 const LAST_UPDATE = 3
+const W_KEY = 0x1a
 let updates = 0
 
 await onSnapshot(() => {
@@ -19,8 +19,8 @@ await onSnapshot(() => {
     items: [],
     actions: [
       { type: 'move-to', x: 10, y: 20 },
-      { type: 'key-down', key: KEY.W },
-      { type: 'key-up', key: KEY.W },
+      { type: 'key-down', key: W_KEY },
+      { type: 'key-up', key: W_KEY },
     ],
   }
 })

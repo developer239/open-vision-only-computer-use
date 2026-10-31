@@ -37,25 +37,38 @@ export type DrawItem =
   | { type: 'text'; x: number; y: number; text: string; color: IColor; scale?: number; background?: IColor }
 
 // USB HID usage ids, which name physical keys by position on any layout.
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz'
+const FIRST_LETTER = 0x04
+const DIGITS = '1234567890'
+const FIRST_DIGIT = 0x1e
+const FUNCTION_KEYS_ALLOWED = 11
+const FIRST_FUNCTION_KEY = 0x3a
+
 export const KEY = {
-  A: 0x04,
-  D: 0x07,
-  E: 0x08,
-  Q: 0x14,
-  S: 0x16,
-  W: 0x1a,
+  ...Object.fromEntries(LETTERS.split('').map((letter, index) => [letter.toUpperCase(), FIRST_LETTER + index])),
+  ...Object.fromEntries(DIGITS.split('').map((digit, index) => [digit, FIRST_DIGIT + index])),
+  // F12 is left out because it stops everything.
+  ...Object.fromEntries(
+    Array.from({ length: FUNCTION_KEYS_ALLOWED }, (_, index) => [`F${index + 1}`, FIRST_FUNCTION_KEY + index])
+  ),
   ENTER: 0x28,
   ESCAPE: 0x29,
   BACKSPACE: 0x2a,
   TAB: 0x2b,
   SPACE: 0x2c,
+  DELETE: 0x4c,
   RIGHT: 0x4f,
   LEFT: 0x50,
   DOWN: 0x51,
   UP: 0x52,
-} as const
+  CTRL: 0xe0,
+  SHIFT: 0xe1,
+  ALT: 0xe2,
+  WIN: 0xe3,
+  CMD: 0xe3,
+} as Record<string, number>
 
-export type Key = (typeof KEY)[keyof typeof KEY]
+export type Key = number
 
 export type Action =
   | { type: 'move-to'; x: number; y: number }
