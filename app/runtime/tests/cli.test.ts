@@ -131,6 +131,19 @@ const waitForMessage = async (message: string, startedMs = Date.now()): Promise<
   await waitForMessage(message, startedMs)
 }
 
+const waitForMessageToGo = async (message: string, startedMs = Date.now()): Promise<void> => {
+  if (!(await readMessages()).includes(message)) {
+    return
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`'${message}' never went away`)
+  }
+
+  await Bun.sleep(POLL_MS)
+  await waitForMessageToGo(message, startedMs)
+}
+
 const waitForMonitor = async (name: string, startedMs = Date.now()): Promise<void> => {
   const { stdout } = await familiar('status')
   const { monitors } = JSON.parse(stdout) as { monitors: Record<string, { text: string }> }
@@ -555,27 +568,36 @@ describe('[cli] Familiar', () => {
     expect(turn?.args[turn.args.indexOf('-p') + 1]).toContain('can you hear me?')
   })
 
-  test('should show what a quiet agent is doing, and warn when it keeps repeating itself', async () => {
+  test('should show what a quiet agent is doing, and remove that when it finishes', async () => {
     // Arrange
     await useFakeAgent()
 
-    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '4000' }
+    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '1500' }
     await startOnSavedFrame()
 
     // Act
-    const quiet = familiar('ask', 'anything')
+    const turn = familiar('ask', 'anything')
     await waitForMessage('Still working: fake thought')
-    await quiet
-
-    env = { ...env, FAKE_AGENT_REPEATS: '3' }
-    await familiar('stop')
-    await startOnSavedFrame()
-    const repeating = familiar('ask', 'anything')
-    await waitForMessage('May be stuck, repeating: > Bash bun run familiar look')
-    await repeating
+    await turn
+    await waitForMessageToGo('Still working: fake thought')
 
     // Assert
     expect(await readMessages()).toStrictEqual([])
+  })
+
+  test('should warn when a quiet agent keeps repeating a command', async () => {
+    // Arrange
+    await useFakeAgent()
+
+    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '1500', FAKE_AGENT_REPEATS: '3' }
+    await startOnSavedFrame()
+
+    // Act
+    const turn = familiar('ask', 'anything')
+    await waitForMessage('May be stuck, repeating: > Bash bun run familiar look')
+
+    // Assert
+    expect((await turn).exitCode).toBe(0)
   })
 
   test('should keep the thinking of the agent in its log', async () => {
