@@ -131,8 +131,14 @@ void requestQuit() {
 // Everything between frames arriving and scripts seeing them.
 class Pipeline final {
  public:
-  Pipeline(Runtime& runtime, Detector* detector, const DesktopRect& shows)
-      : runtime_(runtime), detector_(detector), shows_(shows) {
+  Pipeline(
+      Runtime& runtime, Detector* detector, const DesktopRect& shows,
+      Latest<Frame>& newestFrame
+  )
+      : runtime_(runtime),
+        detector_(detector),
+        shows_(shows),
+        newestFrame_(newestFrame) {
     if (detector_) {
       detection_ = std::jthread([this](const std::stop_token& stop) {
         detectLoop(stop);
@@ -149,10 +155,8 @@ class Pipeline final {
       runtime_.send({.frameId = frameId, .captureTimeNs = frame.captureTimeNs});
     }
 
-    if (keepsLastFrame_) lastFrame_.publish(frame);
+    newestFrame_.publish(frame);
   }
-
-  void keepLastFrame() { keepsLastFrame_ = true; }
 
   void stop() {
     if (!detection_.joinable()) return;
@@ -161,7 +165,6 @@ class Pipeline final {
     detection_.join();
   }
 
-  std::optional<Frame> takeLastFrame() { return lastFrame_.tryTake(); }
   [[nodiscard]] std::int64_t frames() const { return frames_; }
 
   // Safe to read only after stop().
@@ -207,10 +210,9 @@ class Pipeline final {
   Detector* detector_;
   DesktopRect shows_;
   std::atomic<std::int64_t> frames_ = 0;
-  std::atomic<bool> keepsLastFrame_ = false;
   std::vector<std::int64_t> detectionsNs_;
   Latest<NumberedFrame> latest_;
-  Latest<Frame> lastFrame_;
+  Latest<Frame>& newestFrame_;
   std::jthread detection_;
 };
 
@@ -223,8 +225,24 @@ int run(const Options& options) {
     return 1;
   }
 
+  Frame source;
+
+  if (options.frameIn) {
+    auto loaded = loadFrame(*options.frameIn);
+    if (!loaded) {
+      std::println(stderr, "{}", loaded.error());
+      return 1;
+    }
+
+    source = *loaded;
+  }
+
+  // A saved image stands in for the screen, one point per pixel.
+  const auto offscreenWidth = options.frameIn ? source.width : kOffscreenWidth;
+  const auto offscreenHeight = options.frameIn ? source.height : kOffscreenHeight;
+
   auto overlay = options.overlayOut
-                     ? Overlay::offscreen(kOffscreenWidth, kOffscreenHeight)
+                     ? Overlay::offscreen(offscreenWidth, offscreenHeight)
                      : Overlay::onDesktop();
   if (!overlay) {
     std::println(stderr, "{}", overlay.error());
@@ -244,8 +262,8 @@ int run(const Options& options) {
 
   std::unique_ptr<robot::Session> session;
   DesktopRect shows{
-      .width = static_cast<float>(kOffscreenWidth),
-      .height = static_cast<float>(kOffscreenHeight),
+      .width = static_cast<float>(offscreenWidth),
+      .height = static_cast<float>(offscreenHeight),
   };
   std::uint32_t monitorId = 0;
 
@@ -313,18 +331,17 @@ int run(const Options& options) {
     input = std::make_unique<NoInput>();
   }
 
-  auto runtime = Runtime::start(options.command, *input);
+  Latest<Frame> newestFrame;
+  auto runtime = Runtime::start(options.command, *input, newestFrame, shows);
   if (!runtime) {
     std::println(stderr, "{}", runtime.error());
     return 1;
   }
 
-  Pipeline pipeline(**runtime, detector.get(), shows);
+  Pipeline pipeline(**runtime, detector.get(), shows, newestFrame);
   std::vector<std::int64_t> captureAgesNs;
   std::optional<robot::WindowStream> capture;
   std::jthread clock;
-
-  if (options.captureOut) pipeline.keepLastFrame();
 
   if (options.capturesScreen()) {
     auto stream = session->windows().streamMonitor(
@@ -360,18 +377,6 @@ int run(const Options& options) {
 
     capture = std::move(*stream);
   } else {
-    Frame source;
-
-    if (options.frameIn) {
-      auto loaded = loadFrame(*options.frameIn);
-      if (!loaded) {
-        std::println(stderr, "{}", loaded.error());
-        return 1;
-      }
-
-      source = *loaded;
-    }
-
     clock = std::jthread([&pipeline, source](const std::stop_token& stop) {
       auto next = std::chrono::steady_clock::now();
       auto frame = source;
@@ -429,7 +434,7 @@ int run(const Options& options) {
   std::fflush(stdout);
 
   if (options.captureOut) {
-    const auto frame = pipeline.takeLastFrame();
+    const auto frame = newestFrame.peek();
     if (!frame) {
       std::println(stderr, "No frame was captured");
       return 1;

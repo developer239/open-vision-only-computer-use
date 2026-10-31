@@ -1,11 +1,24 @@
 # Familiar
 
-A companion that watches your screen, understands it, shows what it thinks on an overlay, and can act with the mouse and keyboard. It only uses what is on screen and what the OS openly exposes. It never reads or injects into another process's memory.
+Automate anything through the screen. An LLM watches your screen, shows what it is thinking on an overlay, and can use the mouse and keyboard, with a command line app as its hands and eyes. It only uses what is on screen and what the OS openly exposes. It never reads or injects into another process's memory.
+
+## Using it
+
+```sh
+bun run familiar start --allow-input                     # F12 stops everything
+bun run familiar ask "I feel stuck, where should I go?"  # start an agent on a goal
+bun run familiar help                                    # the commands an agent uses
+```
+
+`ask` runs Claude Code on Haiku at medium effort. Set `FAMILIAR_MODEL` and `FAMILIAR_EFFORT` to change that. Any agent that can run shell commands and read images can use the commands directly.
+
+An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of the mark. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
 
 ## How it fits together
 
 - `app/engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
 - `app/runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
+- `app/cli/` is the command line app. `familiar.ts` is what agents call, and `server.ts` is the child process that holds the marks and passes commands to the engine over a local port.
 
 They exchange newline-delimited JSON over the child's stdin and stdout, typed in `app/engine/src/Protocol.h` and `app/runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
 

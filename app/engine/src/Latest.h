@@ -28,6 +28,13 @@ class Latest final {
     return std::exchange(value_, std::nullopt);
   }
 
+  // Leaves the value in place for whoever asks next.
+  std::optional<TValue> peek() {
+    const std::scoped_lock lock(mutex_);
+
+    return value_;
+  }
+
   // Returns nullopt only when stop was requested.
   std::optional<TValue> take(const std::stop_token& stop) {
     std::unique_lock lock(mutex_);

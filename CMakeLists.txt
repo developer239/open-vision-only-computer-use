@@ -58,6 +58,7 @@ add_executable(familiar
     app/engine/src/Detector.cpp
     app/engine/src/Frame.cpp
     app/engine/src/Input.cpp
+    app/engine/src/Look.cpp
     app/engine/src/Overlay.cpp
     app/engine/src/Runtime.cpp
 )

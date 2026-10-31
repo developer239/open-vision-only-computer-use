@@ -5,6 +5,8 @@
 #include <format>
 #include <print>
 
+#include "Look.h"
+
 namespace familiar {
 
 namespace {
@@ -36,7 +38,8 @@ Uint32 drawListEvent() {
 }
 
 std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
-    const std::vector<std::string>& command, Input& input
+    const std::vector<std::string>& command, Input& input,
+    Latest<Frame>& newestFrame, const DesktopRect& shows
 ) {
   std::vector<const char*> arguments;
   arguments.reserve(command.size() + 1);
@@ -78,12 +81,19 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
     );
   }
 
-  return std::unique_ptr<Runtime>(new Runtime(process, input));
+  return std::unique_ptr<Runtime>(
+      new Runtime(process, input, newestFrame, shows)
+  );
 }
 
-Runtime::Runtime(SDL_Process* process, Input& input)
+Runtime::Runtime(
+    SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
+    const DesktopRect& shows
+)
     : process_(process),
       input_(input),
+      newestFrame_(newestFrame),
+      shows_(shows),
       writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
       reader_([this](const std::stop_token& stop) { readLoop(stop); }) {}
 
@@ -137,8 +147,17 @@ const std::vector<std::int64_t>& Runtime::latenciesNs() const noexcept {
 void Runtime::writeLoop(const std::stop_token& stop) {
   const auto stream = SDL_GetProcessInput(process_);
 
-  while (const auto snapshot = snapshots_.take(stop)) {
-    const auto line = nlohmann::json(*snapshot).dump() + "\n";
+  while (!stop.stop_requested()) {
+    auto response = responses_.tryTake();
+    const auto snapshot = response ? std::nullopt : snapshots_.tryTake();
+
+    if (!response && !snapshot) {
+      std::this_thread::sleep_for(kPipePollInterval);
+      continue;
+    }
+
+    const auto line =
+        (response ? std::move(*response) : nlohmann::json(*snapshot).dump()) + "\n";
     std::size_t written = 0;
 
     while (written < line.size() && !stop.stop_requested()) {
@@ -189,6 +208,12 @@ void Runtime::readLoop(const std::stop_token& stop) {
 void Runtime::handleLine(const std::string& line) {
   try {
     const auto reply = nlohmann::json::parse(line);
+
+    if (reply.contains("command")) {
+      handleCommand(reply);
+      return;
+    }
+
     auto list = reply.get<DrawList>();
 
     for (const auto& action : reply.at("actions")) {
@@ -210,6 +235,50 @@ void Runtime::handleLine(const std::string& line) {
     didBreakProtocol_ = true;
     requestQuit();
   }
+}
+
+void Runtime::handleCommand(const nlohmann::json& command) {
+  const auto type = command.at("command").get<std::string>();
+  auto response = type == "show" ? show(command) : look(command);
+
+  response["id"] = command.at("id");
+  responses_.publish(response.dump());
+}
+
+nlohmann::json Runtime::show(const nlohmann::json& command) {
+  shownItems_ = command.at("items").get<std::vector<DrawItem>>();
+
+  auto items = shownItems_;
+  const auto notes = command.at("notes").get<std::vector<DrawItem>>();
+
+  items.insert(items.end(), notes.begin(), notes.end());
+  drawLists_.publish({.items = std::move(items)});
+
+  SDL_Event event{.type = drawListEvent()};
+  SDL_PushEvent(&event);
+
+  for (const auto& action : command.at("actions")) {
+    if (const auto done = input_.perform(action); !done) {
+      return {{"error", done.error()}};
+    }
+  }
+
+  return nlohmann::json::object();
+}
+
+nlohmann::json Runtime::look(const nlohmann::json& command) {
+  const auto frame = newestFrame_.peek();
+  if (!frame) return {{"error", "No frame was captured yet"}};
+
+  const auto result = saveLook(
+      *frame,
+      shows_,
+      shownItems_,
+      command.get<LookRequest>()
+  );
+  if (!result) return {{"error", result.error()}};
+
+  return *result;
 }
 
 }  // namespace familiar

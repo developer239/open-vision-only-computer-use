@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -20,6 +21,8 @@ struct DesktopRect {
   float width = 0;
   float height = 0;
 };
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DesktopRect, x, y, width, height)
 
 struct DetectedObject {
   std::string label;
@@ -78,9 +81,14 @@ struct Text {
   float y = 0;
   std::string text;
   Color color;
+  float scale = 1;
+  // Sized to the text, so it stays out of the way however far a look zooms in.
+  Color background{.a = 0};
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Text, x, y, text, color)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    Text, x, y, text, color, scale, background
+)
 
 using DrawItem = std::variant<Rect, Line, Text>;
 
@@ -105,5 +113,30 @@ struct DrawList {
 };
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DrawList, frameId, captureTimeNs, items)
+
+// Asks for an image of the screen as it looks to the user, overlay included.
+struct LookRequest {
+  std::string path;
+  std::optional<DesktopRect> region;
+  bool hasGrid = false;
+};
+
+inline void from_json(const nlohmann::json& json, LookRequest& request) {
+  json.at("path").get_to(request.path);
+  json.at("hasGrid").get_to(request.hasGrid);
+
+  if (const auto& region = json.at("region"); !region.is_null()) {
+    request.region = region.get<DesktopRect>();
+  }
+}
+
+struct LookResult {
+  std::string path;
+  DesktopRect region;
+  int imageWidth = 0;
+  int imageHeight = 0;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LookResult, path, region, imageWidth, imageHeight)
 
 }  // namespace familiar

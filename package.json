@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "scripts": {
+    "familiar": "bun app/cli/familiar.ts",
     "build": "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build",
     "test": "bun test app/runtime/tests",
     "typecheck": "tsc --noEmit",

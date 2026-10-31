@@ -34,7 +34,7 @@ export interface IColor {
 export type DrawItem =
   | { type: 'rect'; x: number; y: number; width: number; height: number; color: IColor; isFilled: boolean }
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; color: IColor }
-  | { type: 'text'; x: number; y: number; text: string; color: IColor }
+  | { type: 'text'; x: number; y: number; text: string; color: IColor; scale?: number; background?: IColor }
 
 // USB HID usage ids, which name physical keys by position on any layout.
 export const KEY = {
@@ -46,8 +46,13 @@ export const KEY = {
   W: 0x1a,
   ENTER: 0x28,
   ESCAPE: 0x29,
+  BACKSPACE: 0x2a,
   TAB: 0x2b,
   SPACE: 0x2c,
+  RIGHT: 0x4f,
+  LEFT: 0x50,
+  DOWN: 0x51,
+  UP: 0x52,
 } as const
 
 export type Key = (typeof KEY)[keyof typeof KEY]
@@ -66,3 +71,22 @@ export interface IReply {
 }
 
 export interface IWireReply extends Pick<ISnapshot, 'frameId' | 'captureTimeNs'>, Required<IReply> {}
+
+export interface IRegion {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface ILookResult {
+  path: string
+  region: IRegion
+  imageWidth: number
+  imageHeight: number
+}
+
+export type Command =
+  // Notes reach the user but stay out of looks, where they would hide the screen.
+  | { command: 'show'; items: DrawItem[]; notes: DrawItem[]; actions: Action[] }
+  | { command: 'look'; path: string; region: IRegion | null; hasGrid: boolean }

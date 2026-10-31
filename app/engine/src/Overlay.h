@@ -15,6 +15,11 @@ namespace familiar {
 // and on every Space, and exclusion from screen capture where the OS allows it.
 void configureOverlayWindow(SDL_Window* window);
 
+// Draws one item in the renderer's own units, with origin at its top left.
+void drawItem(
+    SDL_Renderer* renderer, const DrawItem& item, float originX, float originY
+);
+
 // Draws what the bot is thinking on top of the whole desktop, or into an
 // offscreen image when nothing is allowed on screen.
 class Overlay final {

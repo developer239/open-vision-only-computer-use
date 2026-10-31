@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "Frame.h"
 #include "Input.h"
 #include "Latest.h"
 #include "Protocol.h"
@@ -21,7 +22,8 @@ namespace familiar {
 class Runtime final {
  public:
   static std::expected<std::unique_ptr<Runtime>, std::string> start(
-      const std::vector<std::string>& command, Input& input
+      const std::vector<std::string>& command, Input& input,
+      Latest<Frame>& newestFrame, const DesktopRect& shows
   );
 
   ~Runtime();
@@ -40,15 +42,27 @@ class Runtime final {
   const std::vector<std::int64_t>& latenciesNs() const noexcept;
 
  private:
-  Runtime(SDL_Process* process, Input& input);
+  Runtime(
+      SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
+      const DesktopRect& shows
+  );
 
   void writeLoop(const std::stop_token& stop);
   void readLoop(const std::stop_token& stop);
   void handleLine(const std::string& line);
+  void handleCommand(const nlohmann::json& command);
+  nlohmann::json show(const nlohmann::json& command);
+  nlohmann::json look(const nlohmann::json& command);
 
   SDL_Process* process_;
   Input& input_;
+  Latest<Frame>& newestFrame_;
+  DesktopRect shows_;
   Latest<Snapshot> snapshots_;
+  // The runtime waits for each response before its next command, so this slot
+  // never overwrites one.
+  Latest<std::string> responses_;
+  std::vector<DrawItem> shownItems_;
   Latest<DrawList> drawLists_;
   std::vector<std::int64_t> latenciesNs_;
   bool didBreakProtocol_ = false;

@@ -23,7 +23,9 @@ void setColor(SDL_Renderer* renderer, const Color& color) {
   SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
 }
 
-void draw(
+}  // namespace
+
+void drawItem(
     SDL_Renderer* renderer, const DrawItem& item, const float originX,
     const float originY
 ) {
@@ -56,20 +58,35 @@ void draw(
             );
           },
           [&](const Text& text) {
+            float scaleX = 1;
+            float scaleY = 1;
+
+            SDL_GetRenderScale(renderer, &scaleX, &scaleY);
+            SDL_SetRenderScale(renderer, scaleX * text.scale, scaleY * text.scale);
+
+            const SDL_FRect background{
+                .x = (text.x - originX) / text.scale,
+                .y = (text.y - originY) / text.scale,
+                .w = static_cast<float>(text.text.size()) *
+                     SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE,
+                .h = SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE,
+            };
+
+            setColor(renderer, text.background);
+            SDL_RenderFillRect(renderer, &background);
             setColor(renderer, text.color);
             SDL_RenderDebugText(
                 renderer,
-                text.x - originX,
-                text.y - originY,
+                (text.x - originX) / text.scale,
+                (text.y - originY) / text.scale,
                 text.text.c_str()
             );
+            SDL_SetRenderScale(renderer, scaleX, scaleY);
           },
       },
       item
   );
 }
-
-}  // namespace
 
 std::expected<Overlay, std::string> Overlay::onDesktop() {
   int displayCount = 0;
@@ -188,7 +205,7 @@ void Overlay::render(const DrawList& list) {
     SDL_RenderClear(renderer);
 
     for (const auto& item : list.items) {
-      draw(renderer, item, target.origin.x, target.origin.y);
+      drawItem(renderer, item, target.origin.x, target.origin.y);
     }
 
     SDL_RenderPresent(renderer);
