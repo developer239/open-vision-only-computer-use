@@ -4,24 +4,24 @@ A companion that watches your screen, understands it, shows what it thinks on an
 
 ## How it fits together
 
-- `engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
-- `runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
+- `apps/engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
+- `apps/runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
 
-They exchange newline-delimited JSON over the child's stdin and stdout, typed in `engine/src/Protocol.h` and `runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
+They exchange newline-delimited JSON over the child's stdin and stdout, typed in `apps/engine/src/Protocol.h` and `apps/runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
 
 ## Commands
 
 ```sh
 bun install
 bun run build
-build/familiar -- bun run examples/hello-overlay.ts          # draw on the desktop
-build/familiar -- bun --watch run examples/hello-overlay.ts  # reload the script on save
+build/familiar -- bun run apps/examples/hello-overlay.ts          # draw on the desktop
+build/familiar -- bun --watch run apps/examples/hello-overlay.ts  # reload the script on save
 build/familiar --capture-out frame.bmp -- bun run script.ts  # also save the last captured frame
 build/familiar --overlay-out frame.bmp -- bun run script.ts  # no screen access, offscreen overlay
 bun tools/fetch-detector.ts rfdetr_nano                      # download a detector into models/
-build/familiar --detector models/rfdetr_nano.onnx -- bun run examples/show-detections.ts
+build/familiar --detector models/rfdetr_nano.onnx -- bun run apps/examples/show-detections.ts
 build/familiar --overlay-out out.bmp --frame-in in.bmp --detector models/rfdetr_nano.onnx -- bun run script.ts  # test on a saved image
-build/familiar --detector models/rfdetr_nano.onnx --allow-input -- bun run examples/decide-and-point.ts  # needs llama-server
+build/familiar --detector models/rfdetr_nano.onnx --allow-input -- bun run apps/examples/decide-and-point.ts  # needs llama-server
 build/familiar --overlay-out out.bmp --actions-out actions.jsonl -- bun run script.ts  # record actions instead of performing them
 bun run test
 ```

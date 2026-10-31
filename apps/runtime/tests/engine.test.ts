@@ -33,7 +33,7 @@ const runFixture = async (fixture: string, engineOptions: string[] = []): Promis
       '--',
       process.execPath,
       'run',
-      `runtime/tests/fixtures/${fixture}.ts`,
+      `apps/runtime/tests/fixtures/${fixture}.ts`,
     ],
     { stderr: 'ignore' }
   )
@@ -79,7 +79,7 @@ describe('[engine] Runtime process', () => {
     // Act
     const { exitCode, stats } = await runFixture('expect-parked-car', [
       '--frame-in',
-      'runtime/tests/fixtures/ets2-night.bmp',
+      'apps/runtime/tests/fixtures/ets2-night.bmp',
       '--detector',
       DETECTOR_MODEL,
     ])

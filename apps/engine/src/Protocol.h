@@ -10,7 +10,7 @@
 #include <nlohmann/json.hpp>
 
 // The newline-delimited JSON spoken with the runtime process. Its TypeScript
-// counterpart is runtime/src/protocol.ts, and the two change together.
+// counterpart is apps/runtime/src/protocol.ts, and the two change together.
 namespace familiar {
 
 // A rectangle in global desktop points, across every monitor.

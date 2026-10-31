@@ -1,5 +1,5 @@
 // The newline-delimited JSON spoken with the engine. Its C++ counterpart is
-// engine/src/Protocol.h, and the two change together.
+// apps/engine/src/Protocol.h, and the two change together.
 export interface IDetectedObject {
   label: string
   confidence: number
