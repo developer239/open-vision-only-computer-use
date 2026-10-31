@@ -1,0 +1,7 @@
+/.claude/
+/.idea/
+/.opencode/
+/build/
+/cmake-build-*/
+/node_modules/
+/tmp/

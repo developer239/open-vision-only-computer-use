@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "semi": false,
+  "singleQuote": true,
+  "quoteProps": "consistent",
+  "trailingComma": "es5",
+  "ignorePatterns": [
+    "tmp/**",
+    "build/**",
+    "cmake-build-*/**",
+    ".idea/**",
+    ".claude/**",
+    ".opencode/**",
+    ".clang-format",
+    ".clang-tidy",
+    "tools/**"
+  ],
+  "sortImports": {
+    "groups": ["builtin", "external", "parent", "sibling", "index"],
+    "newlinesBetween": false
+  },
+  "sortPackageJson": false
+}
