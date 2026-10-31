@@ -103,12 +103,16 @@ int Runtime::stop() {
   if (writer_.joinable()) writer_.join();
   if (reader_.joinable()) reader_.join();
 
-  SDL_KillProcess(process_, false);
+  // A graceful kill on Windows sends Ctrl+Break to the whole console, including
+  // whoever started the engine, so a process still running is killed outright.
+  if (!didExit_) SDL_KillProcess(process_, true);
 
   int exitCode = 0;
   SDL_WaitProcess(process_, true, &exitCode);
 
-  return didBreakProtocol_ ? 1 : exitCode;
+  if (didBreakProtocol_) return 1;
+
+  return didExit_ ? exitCode : 0;
 }
 
 const std::vector<std::int64_t>& Runtime::latenciesNs() const noexcept {
@@ -148,6 +152,7 @@ void Runtime::readLoop(const std::stop_token& stop) {
 
     if (count == 0) {
       if (SDL_GetIOStatus(stream) != SDL_IO_STATUS_NOT_READY) {
+        didExit_ = true;
         requestQuit();
         return;
       }

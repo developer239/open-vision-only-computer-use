@@ -32,8 +32,9 @@ class Runtime final {
   void send(const Snapshot& snapshot);
   std::optional<DrawList> takeDrawList();
 
-  // Asks the process to exit and waits for it. Returns its exit code, or 1 when
-  // it broke the protocol. Latencies are safe to read only after this.
+  // Ends the process if it is still running and waits for it. Returns its exit
+  // code if it ended by itself, 1 if it broke the protocol, otherwise 0.
+  // Latencies are safe to read only after this.
   int stop();
   const std::vector<std::int64_t>& latenciesNs() const noexcept;
 
@@ -49,6 +50,7 @@ class Runtime final {
   Latest<DrawList> drawLists_;
   std::vector<std::int64_t> latenciesNs_;
   bool didBreakProtocol_ = false;
+  bool didExit_ = false;
   std::jthread writer_;
   std::jthread reader_;
 };
