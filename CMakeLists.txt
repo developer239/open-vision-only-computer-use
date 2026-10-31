@@ -28,7 +28,7 @@ FetchContent_Declare(json
 )
 FetchContent_Declare(robot
     GIT_REPOSITORY https://github.com/developer239/robot-cpp
-    GIT_TAG 809b925e4727c4744a15e517788d778d46439b56
+    GIT_TAG 7d371688dac7b292526bad994e7d8861c83bb96b
 )
 if(APPLE)
     set(ORT_PACKAGE onnxruntime-osx-arm64-1.31.1.tgz)

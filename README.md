@@ -34,4 +34,4 @@ The runtime gives each object an `id` that follows it between frames. In a real 
 
 Scripts return what to draw and what to do. Without `--allow-input` an action stops the engine with an error. With it, the engine performs actions in order, F12 stops everything, and keys still held are released on exit. `decide()` asks a local Gemma model through `llama-server` to pick one of a fixed set of options, and takes a few hundred milliseconds, so scripts run it alongside their frames rather than waiting for it.
 
-The engine captures the primary monitor and leaves its own overlay out of the frames. Screen capture works on macOS only for now, so on Windows only the `--overlay-out` mode runs. The overlay needs apps to be windowed or borderless, because it cannot draw over exclusive fullscreen.
+The engine captures the primary monitor and leaves its own overlay out of the frames, on macOS and Windows. Coordinates are points: pixels divided by the display's scale. `move-by` sends a relative motion, and on the Windows desktop the pointer speed setting multiplies it.
