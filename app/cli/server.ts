@@ -46,8 +46,13 @@ const FOLLOW_UP_MINIMUM_WORDS = 3
 // Names that speech recognition would otherwise spell as whatever they sound like.
 const HEARING_HINT = process.env.FAMILIAR_HEARING_HINT ?? 'Hey Familiar.'
 const ACKNOWLEDGEMENT = 'Okay'
+const STATUS_MESSAGE = 'status'
+const STATUS_AFTER_MS = Number(process.env.FAMILIAR_STATUS_AFTER_MS ?? 15_000)
+const STATUS_CHECK_MS = 1000
+const STATUS_CHARACTERS = 110
+const REPEATS_TO_SEEM_STUCK = 3
 const VOICE_PROMPT =
-  'The user said this out loud and is waiting to hear that you understood. Your very first action, before looking at anything, is say with one short sentence on what you understood and what you will do. Then, if it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Finish with say and one or two short sentences on the result. Everything you say is spoken aloud, so use no formatting and do not use say for anything else:'
+  'The user said this out loud and is waiting to hear that you understood. Your very first action, before looking at anything, is say with one short sentence on what you understood and what you will do. Then, if it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Keep the user with you: every few steps use say for one short sentence on what you are finding, and as soon as something does not work as expected, say what went wrong and what you will try next. If you have tried twice and are stuck, say so and ask. Finish with say and one or two short sentences on the result. Everything you say is spoken aloud, so use no formatting:'
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
@@ -126,6 +131,10 @@ let listeningUntilMs = 0
 let speakers = 0
 let speech: Promise<unknown> = Promise.resolve()
 let isVoiceTurn = false
+let latestActivity = ''
+let lastCommand = ''
+let commandRepeats = 0
+let lastHeardFromAgentMs = 0
 let didSpeakThisTurn = false
 let isTranscribing = false
 let heardWhileBusy: string | undefined
@@ -329,6 +338,37 @@ const logAgent = (text: string): void => {
   appendFileSync(AGENT_LOG, `${text}\n`)
 }
 
+const noteActivity = (block: IAgentBlock, description: string | undefined): void => {
+  if (block.type === 'tool_use') {
+    commandRepeats = description === lastCommand ? commandRepeats + 1 : 1
+    lastCommand = description ?? ''
+  }
+
+  if (description && block.type !== 'tool_result') {
+    latestActivity = description
+  }
+}
+
+// A running turn cannot be asked anything, so this shows what it is doing when it goes quiet.
+const showAgentStatus = (): void => {
+  const isQuiet = isTurnActive && Date.now() - lastHeardFromAgentMs >= STATUS_AFTER_MS
+  const prefix = commandRepeats >= REPEATS_TO_SEEM_STUCK ? 'May be stuck, repeating' : 'Still working'
+  const text = isQuiet && latestActivity ? `${prefix}: ${latestActivity.slice(0, STATUS_CHARACTERS)}` : ''
+  const shown = messages.get(STATUS_MESSAGE)?.text ?? ''
+
+  if (text === shown) {
+    return
+  }
+
+  if (text) {
+    messages.set(STATUS_MESSAGE, { text, isFromAgent: false })
+  } else {
+    messages.delete(STATUS_MESSAGE)
+  }
+
+  void show()
+}
+
 const readAgentEvents = async (stdout: ReadableStream<Uint8Array>): Promise<string> => {
   let reply = ''
   let received = ''
@@ -353,6 +393,8 @@ const readAgentEvents = async (stdout: ReadableStream<Uint8Array>): Promise<stri
         if (description) {
           logAgent(description)
         }
+
+        noteActivity(block, description)
       })
     }
   }
@@ -363,6 +405,10 @@ const readAgentEvents = async (stdout: ReadableStream<Uint8Array>): Promise<stri
 const runAgentTurn = async (prompt: string): Promise<string> => {
   const session = hasSession ? ['--resume', sessionId] : ['--session-id', sessionId]
   agentTurns += 1
+  latestActivity = ''
+  lastCommand = ''
+  commandRepeats = 0
+  lastHeardFromAgentMs = Date.now()
 
   logAgent(`\n=== turn ${agentTurns}: ${prompt}`)
 
@@ -686,6 +732,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
         clearAgentMessages()
       } else if (args.reflex === undefined) {
         sayAsAgent(text)
+        lastHeardFromAgentMs = Date.now()
 
         if (isVoiceTurn) {
           didSpeakThisTurn = true
@@ -795,6 +842,7 @@ mkdirSync(DIRECTORY, { recursive: true })
 writeFileSync(AGENT_LOG, '')
 void readMonitors().catch(console.error)
 setInterval(stopIdleCapture, CAPTURE_CHECK_MS)
+setInterval(showAgentStatus, STATUS_CHECK_MS)
 
 Bun.serve({
   hostname: '127.0.0.1',

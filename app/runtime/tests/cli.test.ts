@@ -555,6 +555,29 @@ describe('[cli] Familiar', () => {
     expect(turn?.args[turn.args.indexOf('-p') + 1]).toContain('can you hear me?')
   })
 
+  test('should show what a quiet agent is doing, and warn when it keeps repeating itself', async () => {
+    // Arrange
+    await useFakeAgent()
+
+    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '4000' }
+    await startOnSavedFrame()
+
+    // Act
+    const quiet = familiar('ask', 'anything')
+    await waitForMessage('Still working: fake thought')
+    await quiet
+
+    env = { ...env, FAKE_AGENT_REPEATS: '3' }
+    await familiar('stop')
+    await startOnSavedFrame()
+    const repeating = familiar('ask', 'anything')
+    await waitForMessage('May be stuck, repeating: > Bash bun run familiar look')
+    await repeating
+
+    // Assert
+    expect(await readMessages()).toStrictEqual([])
+  })
+
   test('should keep the thinking of the agent in its log', async () => {
     // Arrange
     await useFakeAgent()
