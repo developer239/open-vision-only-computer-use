@@ -109,9 +109,15 @@ export interface IReadResult {
   regions: Record<string, ITextLine[]>
 }
 
+export interface ITrackedMark extends IRegion {
+  id: number
+  isLost: boolean
+}
+
 export type Command =
   // Notes reach the user but stay out of looks, where they would hide the screen.
   | { command: 'show'; items: DrawItem[]; notes: DrawItem[]; actions: Action[] }
   | { command: 'look'; path: string; region: IRegion | null; hasGrid: boolean }
   | { command: 'read'; regions: Record<string, IRegion> }
   | { command: 'capture'; isOn: boolean }
+  | { command: 'track'; marks: ITrackedMark[] }

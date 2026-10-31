@@ -20,6 +20,8 @@ An agent spends most of its steps checking things it already knows, so three thi
 
 The agent and the screen can be on different machines: forward the port with SSH and the commands work the same, with images copied back. `ask` and wakes start the agent where the server runs, so they need Claude Code there.
 
+Marks follow what they are on. Ten times a second the engine compares each mark's picture with its place, and only searches nearby if it no longer matches, so static marks cost almost nothing. `click` uses where the object is now, and a mark whose object has gone turns red and is reported as lost. Marks keep the screen being captured until they are cleared.
+
 An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of that mark, by its id. For text, `familiar read` gives the exact box directly. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
 
 ## How it fits together

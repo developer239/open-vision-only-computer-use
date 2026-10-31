@@ -122,6 +122,9 @@ Runtime::Runtime(
       newestFrame_(newestFrame),
       shows_(shows),
       setCapture_(std::move(setCapture)),
+      tracker_(newestFrame, shows, [this](const std::vector<TrackedMark>& changed) {
+        sendEvent({{"event", "tracks"}, {"tracks", changed}});
+      }),
       writer_([this](const std::stop_token& stop) { writeLoop(stop); }),
       reader_([this](const std::stop_token& stop) { readLoop(stop); }),
       observer_([this](const std::stop_token& stop) { observeLoop(stop); }) {}
@@ -282,6 +285,12 @@ void Runtime::observeLoop(const std::stop_token& stop) {
 }
 
 void Runtime::handleCommand(const nlohmann::json& command) {
+  if (command.at("command") == "track") {
+    tracker_.follow(command.at("marks").get<std::vector<TrackedMark>>());
+    responses_.push(nlohmann::json{{"id", command.at("id")}}.dump());
+    return;
+  }
+
   if (command.at("command") != "show") {
     observations_.push({.command = command, .items = shownItems_});
     return;

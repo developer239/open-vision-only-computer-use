@@ -39,6 +39,7 @@ constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
 constexpr double kNsPerMs = 1'000'000.0;
 constexpr auto kPanicKey = robot::Key::F12;
+constexpr std::size_t kTicksPerSource = 120;
 constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 
@@ -46,7 +47,8 @@ constexpr std::string_view kUsage =
     "Usage: familiar [options] -- <command> [args...]\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
     "  --capture-out <file.bmp>  save the last frame captured from the screen\n"
-    "  --frame-in <file.bmp>     use this image instead of the screen\n"
+    "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
+    "change image every 2 seconds\n"
     "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model\n"
     "  --allow-input             let the script use the real mouse and keyboard; "
     "F12 stops everything\n"
@@ -57,7 +59,7 @@ constexpr std::string_view kUsage =
 struct Options {
   std::optional<std::string> overlayOut;
   std::optional<std::string> captureOut;
-  std::optional<std::string> frameIn;
+  std::vector<std::string> framesIn;
   std::optional<std::string> detector;
   std::optional<std::string> actionsOut;
   std::optional<std::string> audioIn;
@@ -67,7 +69,7 @@ struct Options {
 
   // The screen stays untouched when an image or an offscreen overlay is asked
   // for, so these runs work anywhere, including in CI.
-  [[nodiscard]] bool capturesScreen() const { return !overlayOut && !frameIn; }
+  [[nodiscard]] bool capturesScreen() const { return !overlayOut && framesIn.empty(); }
 };
 
 std::optional<Options> parseOptions(const std::span<char*> arguments) {
@@ -100,7 +102,7 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
     } else if (argument == "--capture-out") {
       options.captureOut = arguments[i];
     } else if (argument == "--frame-in") {
-      options.frameIn = arguments[i];
+      options.framesIn.emplace_back(arguments[i]);
     } else if (argument == "--detector") {
       options.detector = arguments[i];
     } else if (argument == "--actions-out") {
@@ -246,21 +248,21 @@ int run(const Options& options) {
     return 1;
   }
 
-  Frame source;
+  std::vector<Frame> sources;
 
-  if (options.frameIn) {
-    auto loaded = loadFrame(*options.frameIn);
+  for (const auto& path : options.framesIn) {
+    auto loaded = loadFrame(path);
     if (!loaded) {
       std::println(stderr, "{}", loaded.error());
       return 1;
     }
 
-    source = *loaded;
+    sources.push_back(*loaded);
   }
 
   // A saved image stands in for the screen, one point per pixel.
-  const auto offscreenWidth = options.frameIn ? source.width : kOffscreenWidth;
-  const auto offscreenHeight = options.frameIn ? source.height : kOffscreenHeight;
+  const auto offscreenWidth = sources.empty() ? kOffscreenWidth : sources.front().width;
+  const auto offscreenHeight = sources.empty() ? kOffscreenHeight : sources.front().height;
 
   auto overlay = options.overlayOut
                      ? Overlay::offscreen(offscreenWidth, offscreenHeight)
@@ -487,14 +489,20 @@ int run(const Options& options) {
       return 1;
     }
   } else {
-    clock = std::jthread([&pipeline, source](const std::stop_token& stop) {
+    clock = std::jthread([&pipeline, sources](const std::stop_token& stop) {
       auto next = std::chrono::steady_clock::now();
-      auto frame = source;
+      std::size_t tick = 0;
 
       while (!stop.stop_requested()) {
         next += kFrameInterval;
+
+        auto frame = sources.empty()
+                         ? Frame{}
+                         : sources[(tick / kTicksPerSource) % sources.size()];
+
         frame.captureTimeNs = nowNs();
         pipeline.onFrame(frame);
+        tick++;
         std::this_thread::sleep_until(next);
       }
     });

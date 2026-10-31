@@ -2,7 +2,16 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { Action, Command, DrawItem, IColor, ILookResult, IReadResult, IRegion } from '../runtime/src/protocol'
+import type {
+  Action,
+  Command,
+  DrawItem,
+  IColor,
+  ILookResult,
+  IReadResult,
+  IRegion,
+  ITrackedMark,
+} from '../runtime/src/protocol'
 import { HELP } from './help'
 
 // stdout carries the protocol, so a stray console.log would corrupt it.
@@ -57,10 +66,12 @@ const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 // What the agent says, apart from what Familiar itself reports.
 const GREY: IColor = { r: 175, g: 175, b: 175, a: 255 }
+const RED: IColor = { r: 255, g: 60, b: 60, a: 255 }
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
 
 interface IMark extends IRegion {
   label: string
+  isLost?: boolean
 }
 
 interface IMonitorValue {
@@ -186,13 +197,25 @@ const writtenItems = (): DrawItem[] =>
   }))
 
 const markItems = (): DrawItem[] =>
-  [...marks.values()].flatMap(({ x, y, width, height, label }): DrawItem[] => [
-    // A white ring keeps the mark visible on a magenta background.
-    { type: 'rect', x: x - 1, y: y - 1, width: width + 2, height: height + 2, color: WHITE, isFilled: false },
-    { type: 'rect', x, y, width, height, color: MAGENTA, isFilled: false },
-    // Below the box, where it covers nothing the box needs at any zoom.
-    { type: 'text', x, y: y + height + 2, text: label, color: MAGENTA, scale: TEXT_SCALE, background: PANEL },
-  ])
+  [...marks.values()].flatMap(({ x, y, width, height, label, isLost }): DrawItem[] => {
+    const color = isLost ? RED : MAGENTA
+
+    return [
+      // A white ring keeps the mark visible on a magenta background.
+      { type: 'rect', x: x - 1, y: y - 1, width: width + 2, height: height + 2, color: WHITE, isFilled: false },
+      { type: 'rect', x, y, width, height, color, isFilled: false },
+      // Below the box, where it covers nothing the box needs at any zoom.
+      {
+        type: 'text',
+        x,
+        y: y + height + 2,
+        text: isLost ? `${label} (lost)` : label,
+        color,
+        scale: TEXT_SCALE,
+        background: PANEL,
+      },
+    ]
+  })
 
 // Marks the agent is done with stay a moment, so the user can follow what it did.
 const trailItems = (): DrawItem[] =>
@@ -250,6 +273,36 @@ const clearAgentMessages = (): void => {
   ;[...messages].filter(([, { isFromAgent }]) => isFromAgent).forEach(([key]) => messages.delete(key))
 }
 
+// Marks follow what they are on, for which the engine has to keep seeing the screen.
+const followMarks = (): Promise<unknown> =>
+  send({
+    command: 'track',
+    marks: [...marks].map(([id, { x, y, width, height, isLost = false }]) => ({ id, x, y, width, height, isLost })),
+  })
+
+const markStates = (): object[] =>
+  [...marks].map(([id, { label, x, y, width, height, isLost = false }]) => ({
+    id,
+    label,
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height),
+    isLost,
+  }))
+
+const applyTracks = (tracks: ITrackedMark[]): void => {
+  for (const { id, x, y, isLost } of tracks) {
+    const mark = marks.get(id)
+
+    if (mark) {
+      marks.set(id, { ...mark, x, y, isLost })
+    }
+  }
+
+  void show()
+}
+
 const switchCapture = (isOn: boolean): Promise<unknown> => {
   isCapturing = isOn
 
@@ -268,7 +321,7 @@ const observe = async <TResult>(command: Command): Promise<TResult> => {
 }
 
 const stopIdleCapture = (): void => {
-  const isNeeded = isTurnActive || reflexes.size > 0 || monitorRegions.size > 0
+  const isNeeded = isTurnActive || reflexes.size > 0 || monitorRegions.size > 0 || marks.size > 0
 
   if (isCapturing && !isNeeded && Date.now() - lastObservedMs > CAPTURE_IDLE_MS) {
     void switchCapture(false)
@@ -705,6 +758,13 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
       nextMark += 1
 
       marks.set(id, args as unknown as IMark)
+      lastObservedMs = Date.now()
+
+      if (!isCapturing) {
+        await switchCapture(true)
+      }
+
+      await followMarks()
       await show()
 
       return { id }
@@ -725,6 +785,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
     case 'clear':
       marks.forEach(leaveTrail)
       marks.clear()
+      await followMarks()
 
       return show()
     case 'say': {
@@ -754,8 +815,13 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
         throw new Error(`No mark ${String(args.id)}: mark the target and check it with look first`)
       }
 
+      if (mark.isLost) {
+        throw new Error(`Mark ${String(args.id)} (${mark.label}) lost its object: look again and mark it anew`)
+      }
+
       marks.delete(args.id as number)
       leaveTrail(mark)
+      await followMarks()
 
       return show([
         { type: 'move-to', x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 },
@@ -872,8 +938,12 @@ Bun.serve({
     try {
       const result = (await handle(name, (await request.json()) as Record<string, unknown>)) as object
 
-      // Every answer carries the monitors, so an agent never spends a step asking.
-      return Response.json(monitorRegions.size > 0 ? { ...result, monitors: monitorValues() } : result)
+      // Every answer carries what is being watched, so an agent never spends a step asking.
+      return Response.json({
+        ...result,
+        ...(monitorRegions.size > 0 ? { monitors: monitorValues() } : {}),
+        ...(marks.size > 0 ? { marks: markStates() } : {}),
+      })
     } catch (error) {
       return Response.json({ error: (error as Error).message }, { status: 400 })
     }
@@ -891,9 +961,15 @@ for await (const chunk of Bun.stdin.stream()) {
 
   for (const line of lines) {
     if (line.includes('"event":')) {
-      const { event, path } = JSON.parse(line) as { event: string; path?: string }
+      const { event, path, tracks } = JSON.parse(line) as {
+        event: string
+        path?: string
+        tracks?: ITrackedMark[]
+      }
 
-      if (event === 'hotkey') {
+      if (tracks) {
+        applyTracks(tracks)
+      } else if (event === 'hotkey') {
         void startListening()
       } else if (path) {
         void hear(path)

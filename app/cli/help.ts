@@ -9,7 +9,7 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar status                  reflexes running, text shown to the user, agent turns used
   bun run familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
   bun run familiar read x y w h            read the text in a region, with the exact box of each line
-  bun run familiar mark x y w h <label>    draw a labelled box on the screen and print its id
+  bun run familiar mark x y w h <label>    draw a labelled box that follows its object, and print its id
   bun run familiar clear                   remove all marks; the user still sees them for a moment
   bun run familiar say <text>              add text for the user on the screen, up to 3 at a time for 45 seconds; say "" removes yours
   bun run familiar write x y <text>        put text at a place on the screen until erased, and print its id; each letter is 16 points wide and 16 high, so subtract the width to place it on the right, and look gives the screen size
@@ -36,6 +36,8 @@ Marks show the user what you are doing, so label them with why. Several marks ca
 Set up monitors first for anything you will check repeatedly, such as resources or a counter. Every command you run then prints each monitor's text, its box and how many seconds old it is, once a second, so do not run read or look just to check a value. The box tells you where to click: mark it and click. A high age means it could not be read lately.
 
 Remember what you learn, so you never have to find it twice. Menus and buttons usually stay put, so keep memory/<app>.md, one file per app or game. If it exists, Read it before anything else. Write to it as you confirm things: the screen size, places as x y w h, sequences that worked ("villager, then build at x y, then house at x y"), hotkeys, and mistakes to avoid. Use tap for a remembered place without marking or looking, and check the result afterwards. If a remembered place turns out wrong, fix the file. Things that move, like units, do not belong there.
+
+Marks follow what they are on, on their own, and click uses where the object is now. Every command prints each mark's current box, and isLost when its object has gone. Put a tight box on the object itself, as background inside it gets followed too, and give each of several objects its own mark. Do not mark again to update a position, and clear marks you no longer need, because they keep the screen being captured.
 
 To watch for something, do not keep looking. Write a reflex, one TypeScript file like this, importing only types:
   export const reflex = {

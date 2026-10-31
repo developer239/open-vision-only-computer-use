@@ -18,9 +18,24 @@ const WAKE_COOLDOWN_MS = '100'
 const AGENT_TURN_TIMEOUT_MS = 15_000
 const POLL_MS = 50
 const NS_PER_SECOND = 1_000_000_000
+const BMP_HEADER_BYTES = 54
+const BMP_INFO_BYTES = 40
+const TEST_FRAME_SIZE = 200
+const OBJECT_SIZE = 24
+const OBJECT_AT = { x: 40, y: 40 }
+const OBJECT_MOVED_TO = { x: 75, y: 60 }
+const TRACKING_TEST_TIMEOUT_MS = 20_000
 const SPEECH = 'app/runtime/tests/fixtures/speech.wav'
 const WHISPER_EXTENSION = process.platform === 'win32' ? '.cmd' : '.sh'
 let env: Record<string, string | undefined> = { ...process.env, FAMILIAR_PORT: PORT }
+
+interface IMarkState {
+  id: number
+  label: string
+  x: number
+  y: number
+  isLost: boolean
+}
 
 interface IAgentTurn {
   args: string[]
@@ -59,6 +74,58 @@ const waitForOverlay = async (path: string): Promise<void> => {
 
   await Bun.sleep(OVERLAY_POLL_MS)
   await waitForOverlay(path)
+}
+
+// A frame with a noisy background, and a noisy object wherever it is asked for.
+const makeFrame = (objectAt?: { x: number; y: number }): Buffer => {
+  const header = Buffer.alloc(BMP_HEADER_BYTES)
+
+  header.write('BM', 0)
+  header.writeUInt32LE(BMP_HEADER_BYTES + TEST_FRAME_SIZE * TEST_FRAME_SIZE * BYTES_PER_PIXEL, 2)
+  header.writeUInt32LE(BMP_HEADER_BYTES, 10)
+  header.writeUInt32LE(BMP_INFO_BYTES, 14)
+  header.writeInt32LE(TEST_FRAME_SIZE, 18)
+  header.writeInt32LE(-TEST_FRAME_SIZE, 22)
+  header.writeUInt16LE(1, 26)
+  header.writeUInt16LE(BYTES_PER_PIXEL * 8, 28)
+
+  const pixels = Buffer.alloc(TEST_FRAME_SIZE * TEST_FRAME_SIZE * BYTES_PER_PIXEL)
+
+  for (let y = 0; y < TEST_FRAME_SIZE; y += 1) {
+    for (let x = 0; x < TEST_FRAME_SIZE; x += 1) {
+      const isObject =
+        objectAt && x >= objectAt.x && x < objectAt.x + OBJECT_SIZE && y >= objectAt.y && y < objectAt.y + OBJECT_SIZE
+      // Different arithmetic for each, so the object only looks like itself.
+      const level = isObject ? (((x - objectAt.x) * 53 + (y - objectAt.y) * 97) % 200) + 55 : (x * 7 + y * 13) % 60
+      const at = (y * TEST_FRAME_SIZE + x) * BYTES_PER_PIXEL
+
+      pixels.fill(level, at, at + BYTES_PER_PIXEL - 1)
+      pixels[at + BYTES_PER_PIXEL - 1] = 255
+    }
+  }
+
+  return Buffer.concat([header, pixels])
+}
+
+const waitForMark = async (
+  id: number,
+  isWanted: (mark: IMarkState) => boolean,
+  startedMs = Date.now()
+): Promise<IMarkState> => {
+  const { stdout } = await familiar('status')
+  const mark = (JSON.parse(stdout) as { marks?: IMarkState[] }).marks?.find((candidate) => candidate.id === id)
+
+  if (mark && isWanted(mark)) {
+    return mark
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`Mark ${id} never got there, and is ${JSON.stringify(mark)}`)
+  }
+
+  await Bun.sleep(POLL_MS)
+
+  return waitForMark(id, isWanted, startedMs)
 }
 
 const useFakeAgent = async (): Promise<string> => {
@@ -309,6 +376,56 @@ describe('[cli] Familiar', () => {
       { type: 'click', button: 'right' },
     ])
   })
+
+  test(
+    'should keep a mark on its object as it moves, report it lost, and find it again',
+    async () => {
+      // Arrange
+      const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+      const first = join(directory, 'first.bmp')
+      const moved = join(directory, 'moved.bmp')
+      const gone = join(directory, 'gone.bmp')
+
+      await writeFile(first, makeFrame(OBJECT_AT))
+      await writeFile(moved, makeFrame(OBJECT_MOVED_TO))
+      await writeFile(gone, makeFrame())
+      await familiar(
+        'start',
+        '--overlay-out',
+        join(directory, 'o.bmp'),
+        '--frame-in',
+        first,
+        '--frame-in',
+        moved,
+        '--frame-in',
+        gone
+      )
+
+      const { stdout } = await familiar(
+        'mark',
+        String(OBJECT_AT.x),
+        String(OBJECT_AT.y),
+        String(OBJECT_SIZE),
+        String(OBJECT_SIZE),
+        'baba'
+      )
+      const { id } = JSON.parse(stdout) as { id: number }
+
+      // Act
+      const atNewPlace = await waitForMark(id, ({ x }) => x === OBJECT_MOVED_TO.x)
+      const whenGone = await waitForMark(id, ({ isLost }) => isLost)
+      const refused = await familiar('click', String(id))
+      const whenBack = await waitForMark(id, ({ isLost, x }) => !isLost && x === OBJECT_AT.x)
+
+      // Assert
+      expect(atNewPlace.y).toBe(OBJECT_MOVED_TO.y)
+      expect(atNewPlace.isLost).toBe(false)
+      expect(whenGone.label).toBe('baba')
+      expect(refused.stderr).toContain('lost its object')
+      expect(whenBack.y).toBe(OBJECT_AT.y)
+    },
+    TRACKING_TEST_TIMEOUT_MS
+  )
 
   test('should draw a mark on the overlay', async () => {
     // Arrange

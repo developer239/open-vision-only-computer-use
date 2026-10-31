@@ -115,6 +115,20 @@ struct DrawList {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DrawList, frameId, captureTimeNs, items)
 
+// A mark that follows what it was put on, in desktop points.
+struct TrackedMark {
+  std::int64_t id = 0;
+  float x = 0;
+  float y = 0;
+  float width = 0;
+  float height = 0;
+  bool isLost = false;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    TrackedMark, id, x, y, width, height, isLost
+)
+
 // Asks for an image of the screen as it looks to the user, overlay included.
 struct LookRequest {
   std::string path;

@@ -15,6 +15,7 @@
 #include "Latest.h"
 #include "Protocol.h"
 #include "Queue.h"
+#include "Tracker.h"
 
 namespace familiar {
 
@@ -82,6 +83,7 @@ class Runtime final {
   std::vector<std::int64_t> latenciesNs_;
   bool didBreakProtocol_ = false;
   bool didExit_ = false;
+  Tracker tracker_;
   std::jthread writer_;
   std::jthread reader_;
   std::jthread observer_;
