@@ -9,9 +9,17 @@ export interface IDetectedObject {
   height: number
 }
 
+export interface ITrackedObject extends IDetectedObject {
+  id: number
+}
+
 export interface ISnapshot {
   frameId: number
   captureTimeNs: number
+  objects: ITrackedObject[]
+}
+
+export interface IWireSnapshot extends Omit<ISnapshot, 'objects'> {
   objects: IDetectedObject[]
 }
 
