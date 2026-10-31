@@ -114,6 +114,22 @@ const waitForMessage = async (message: string, startedMs = Date.now()): Promise<
   await waitForMessage(message, startedMs)
 }
 
+const waitForMonitor = async (name: string, startedMs = Date.now()): Promise<void> => {
+  const { stdout } = await familiar('status')
+  const { monitors } = JSON.parse(stdout) as { monitors: Record<string, { text: string }> }
+
+  if (monitors[name]?.text) {
+    return
+  }
+
+  if (Date.now() - startedMs > AGENT_TURN_TIMEOUT_MS) {
+    throw new Error(`Monitor '${name}' never read anything`)
+  }
+
+  await Bun.sleep(POLL_MS)
+  await waitForMonitor(name, startedMs)
+}
+
 describe('[cli] Familiar', () => {
   afterEach(async () => {
     await familiar('stop')
@@ -382,6 +398,26 @@ describe('[cli] Familiar', () => {
     // Assert
     expect(shown).toStrictEqual(['from the reflex', 'first', 'second'])
     expect(afterClear).toStrictEqual(['from the reflex'])
+  })
+
+  test('should print a monitor with its place on every command until it is stopped', async () => {
+    // Arrange
+    await startOnSavedFrame(TEXT_FRAME)
+    await familiar('monitor', 'city', '50', '10', '300', '80')
+    await waitForMonitor('city')
+
+    // Act
+    const { stdout } = await familiar('mark', '1', '2', '3', '4', 'anything')
+    await familiar('monitor', 'city', 'stop')
+    const stopped = await familiar('mark', '1', '2', '3', '4', 'anything')
+
+    // Assert
+    const { monitors } = JSON.parse(stdout) as { monitors: Record<string, { text: string; box: { x: number } }> }
+
+    expect(monitors.city?.text).toContain('Larissa')
+    expect(monitors.city?.box.x).toBeGreaterThan(90)
+    expect(monitors.city?.box.x).toBeLessThan(110)
+    expect(stopped.stdout).not.toContain('monitors')
   })
 
   test('should replay a recording without the engine', async () => {

@@ -154,6 +154,20 @@ const read = (args: string[]): Promise<unknown> => {
   return call('read', { regions: { region: { x, y, width, height } } })
 }
 
+const monitor = ([name, ...numbers]: string[]): Promise<unknown> => {
+  if (name && numbers[0] === 'stop') {
+    return call('monitor', { name })
+  }
+
+  const [x, y, width, height] = numbers.map(Number)
+
+  if (!name || numbers.length !== REGION_NUMBERS || numbers.some((number) => Number.isNaN(Number(number)))) {
+    throw new Error('monitor takes a name and x y w h, or a name and stop')
+  }
+
+  return call('monitor', { name, region: { x, y, width, height } })
+}
+
 const click = ([id, button]: string[]): Promise<unknown> => {
   if (id === undefined || Number.isNaN(Number(id))) {
     throw new Error('click takes the id printed by mark')
@@ -210,6 +224,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   wait: async ([seconds]) => {
     await Bun.sleep(Number(seconds) * MS_PER_SECOND)
   },
+  monitor,
   reflex,
   replay,
   type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),

@@ -15,6 +15,8 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar type <text>             type text
   bun run familiar press <key>             press a key or a combination such as ctrl+s: ${Object.keys(KEY).join(' ')}
   bun run familiar wait <seconds>          wait for something on screen to finish
+  bun run familiar monitor <name> x y w h  keep reading a region; every command then also prints it
+  bun run familiar monitor <name> stop
   bun run familiar reflex start <file>     run a reflex in the background and print its id
   bun run familiar reflex stop <id>
   bun run familiar replay <file> <recording>  run a reflex on a recording and print what it would do
@@ -26,6 +28,8 @@ To click something precisely:
   3. if the box is not on the target, clear and mark again until it is
   4. click the id of that mark
 Marks show the user what you are doing, so label them with why. Several marks can be up at once, and a reflex's text is its own, so yours never replaces it.
+
+Set up monitors first for anything you will check repeatedly, such as resources or a counter. Every command you run then prints each monitor's text, its box and how many seconds old it is, once a second, so do not run read or look just to check a value. The box tells you where to click: mark it and click. A high age means it could not be read lately.
 
 To watch for something, do not keep looking. Write a reflex, one TypeScript file like this, importing only types:
   export const reflex = {

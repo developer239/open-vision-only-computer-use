@@ -26,12 +26,21 @@ const SAY_COLUMNS = 70
 const SAY_X = 40
 const SAY_Y = 120
 const TRAIL_MS = 6000
+const MONITOR_INTERVAL_MS = 1000
+const MS_PER_SECOND = 1000
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
 
 interface IMark extends IRegion {
   label: string
+}
+
+interface IMonitorValue {
+  text: string
+  // Where the text is, so the agent knows where to click. Absent until first read.
+  box?: IRegion
+  secondsOld: number
 }
 
 interface IMessage {
@@ -58,6 +67,8 @@ const wakes = new Map<string, number>()
 const sessionId = crypto.randomUUID()
 const asks: { prompt: string; resolve: (reply: string) => void; reject: (error: Error) => void }[] = []
 const messages = new Map<string, IMessage>()
+const monitorRegions = new Map<string, IRegion>()
+const monitorReads = new Map<string, { text: string; box: IRegion; readMs: number }>()
 const trail: IMark[] = []
 let nextAgentMessage = 1
 let nextId = 1
@@ -164,6 +175,43 @@ const clearAgentMessages = (): void => {
   ;[...messages].filter(([, { isFromAgent }]) => isFromAgent).forEach(([key]) => messages.delete(key))
 }
 
+const readMonitors = async (): Promise<void> => {
+  if (monitorRegions.size > 0) {
+    const { regions } = await send<IReadResult>({ command: 'read', regions: Object.fromEntries(monitorRegions) })
+
+    for (const [name, lines] of Object.entries(regions)) {
+      const [first, ...rest] = lines
+
+      // A failed read keeps the last value, whose age then shows that it is getting old.
+      if (first && monitorRegions.has(name)) {
+        const { text: _, ...box } = first
+
+        monitorReads.set(name, {
+          text: [first, ...rest].map(({ text }) => text).join(' '),
+          box,
+          readMs: Date.now(),
+        })
+      }
+    }
+  }
+
+  setTimeout(() => void readMonitors().catch(console.error), MONITOR_INTERVAL_MS)
+}
+
+const monitorValues = (): Record<string, IMonitorValue> =>
+  Object.fromEntries(
+    [...monitorRegions.keys()].map((name): [string, IMonitorValue] => {
+      const read = monitorReads.get(name)
+
+      return [
+        name,
+        read
+          ? { text: read.text, box: read.box, secondsOld: Math.round((Date.now() - read.readMs) / MS_PER_SECOND) }
+          : { text: '', secondsOld: 0 },
+      ]
+    })
+  )
+
 const runAgentTurn = async (prompt: string): Promise<string> => {
   const session = hasSession ? ['--resume', sessionId] : ['--session-id', sessionId]
   agentTurns += 1
@@ -234,7 +282,9 @@ const pump = async (): Promise<void> => {
     wakeTurns += 1
     lastWakeMs = Date.now()
     // Nobody is waiting on a wake, and the next one deserves its chance.
-    await runAgentTurn(`Your reflexes report:\n${events.join('\n')}`).catch(console.error)
+    await runAgentTurn(
+      `Your reflexes report:\n${events.join('\n')}\nMonitors: ${JSON.stringify(monitorValues())}`
+    ).catch(console.error)
   }
 
   isTurnActive = false
@@ -356,6 +406,18 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 
       return { reply: await reply }
     }
+    case 'monitor': {
+      const { name: monitor, region } = args as { name: string; region?: IRegion }
+
+      if (region) {
+        monitorRegions.set(monitor, region)
+      } else {
+        monitorRegions.delete(monitor)
+        monitorReads.delete(monitor)
+      }
+
+      return {}
+    }
     case 'wake':
       wake(args.text as string)
 
@@ -388,6 +450,7 @@ const handle = async (name: string, args: Record<string, unknown>): Promise<unkn
 }
 
 mkdirSync(DIRECTORY, { recursive: true })
+void readMonitors().catch(console.error)
 
 Bun.serve({
   hostname: '127.0.0.1',
@@ -413,7 +476,10 @@ Bun.serve({
     }
 
     try {
-      return Response.json(await handle(name, (await request.json()) as Record<string, unknown>))
+      const result = (await handle(name, (await request.json()) as Record<string, unknown>)) as object
+
+      // Every answer carries the monitors, so an agent never spends a step asking.
+      return Response.json(monitorRegions.size > 0 ? { ...result, monitors: monitorValues() } : result)
     } catch (error) {
       return Response.json({ error: (error as Error).message }, { status: 400 })
     }
