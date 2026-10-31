@@ -148,6 +148,8 @@ const waitForTurns = async (agentLog: string, count: number, startedMs = Date.no
     ? (await file.text())
         .trim()
         .split('\n')
+        // The file exists a moment before its first line does.
+        .filter(Boolean)
         .map((line) => JSON.parse(line) as IAgentTurn)
     : []
 
