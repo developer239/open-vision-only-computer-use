@@ -1,5 +1,10 @@
 #include "Runtime.h"
 
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 #include <chrono>
 #include <cstdio>
 #include <format>
@@ -16,6 +21,27 @@ namespace {
 constexpr auto kPipePollInterval = std::chrono::milliseconds(1);
 constexpr std::size_t kReadChunkBytes = 4096;
 constexpr auto kExitGracePeriod = std::chrono::seconds(2);
+
+// A detached engine has no console, so Windows would open a visible one for the
+// child, on top of whatever the user is doing. The child inherits a hidden one,
+// which the engine then lets go of, as capture cannot exclude a console window.
+#ifdef _WIN32
+SDL_Process* createChild(const SDL_PropertiesID properties) {
+  const auto hasConsole = GetConsoleWindow() != nullptr;
+
+  if (!hasConsole && AllocConsole()) ShowWindow(GetConsoleWindow(), SW_HIDE);
+
+  const auto process = SDL_CreateProcessWithProperties(properties);
+
+  if (!hasConsole) FreeConsole();
+
+  return process;
+}
+#else
+SDL_Process* createChild(const SDL_PropertiesID properties) {
+  return SDL_CreateProcessWithProperties(properties);
+}
+#endif
 
 void requestQuit() {
   SDL_Event event{.type = SDL_EVENT_QUIT};
@@ -72,7 +98,7 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
       SDL_PROCESS_STDIO_INHERITED
   );
 
-  const auto process = SDL_CreateProcessWithProperties(properties);
+  const auto process = createChild(properties);
   SDL_DestroyProperties(properties);
 
   if (!process) {

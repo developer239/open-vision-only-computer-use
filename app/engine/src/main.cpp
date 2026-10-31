@@ -307,6 +307,18 @@ int run(const Options& options) {
   // The panic key comes first: nothing may act before it can be stopped.
   std::jthread panicKey;
 
+  // Runs on every way out, before the thread is joined, which would otherwise
+  // never return.
+  struct PanicKeyStop {
+    robot::Session* session;
+
+    ~PanicKeyStop() {
+      if (session) session->eventTap().stop();
+    }
+  };
+
+  const PanicKeyStop panicKeyStop{.session = options.allowsInput ? session.get() : nullptr};
+
   if (options.allowsInput) {
     panicKey = std::jthread([&session] {
       const auto started = session->eventTap().start([](const robot::InputEvent& event) {
@@ -413,11 +425,6 @@ int run(const Options& options) {
   pipeline.stop();
 
   const auto exitCode = (*runtime)->stop();
-
-  if (panicKey.joinable()) {
-    session->eventTap().stop();
-    panicKey.join();
-  }
 
   std::println(
       "{}",
