@@ -55,6 +55,8 @@ const VOICE_PROMPT =
   'The user said this out loud and is waiting to hear that you understood. Your very first action, before looking at anything, is say with one short sentence on what you understood and what you will do. Then, if it asks you to do something, do it with your commands and check that it worked. If it is a question, look at the screen if that helps and answer it. Keep the user with you: every few steps use say for one short sentence on what you are finding, and as soon as something does not work as expected, say what went wrong and what you will try next. If you have tried twice and are stuck, say so and ask. Finish with say and one or two short sentences on the result. Everything you say is spoken aloud, so use no formatting:'
 const AGENT_MESSAGE_MS = 45_000
 const AGENT_MESSAGES_KEPT = 3
+// What the agent says, apart from what Familiar itself reports.
+const GREY: IColor = { r: 175, g: 175, b: 175, a: 255 }
 const GREEN: IColor = { r: 0, g: 255, b: 120, a: 255 }
 
 interface IMark extends IRegion {
@@ -201,13 +203,13 @@ const trailItems = (): DrawItem[] =>
 
 const sayItems = (): DrawItem[] =>
   [...messages.values()]
-    .flatMap(({ text }) => wrap(text))
-    .map((text, index) => ({
+    .flatMap(({ text, isFromAgent }) => wrap(text).map((line) => ({ line, color: isFromAgent ? GREY : WHITE })))
+    .map(({ line, color }, index) => ({
       type: 'text',
       x: SAY_X,
       y: SAY_Y + index * LINE_HEIGHT,
-      text,
-      color: WHITE,
+      text: line,
+      color,
       scale: TEXT_SCALE,
       background: PANEL,
     }))
