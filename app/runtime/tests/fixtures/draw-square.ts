@@ -1,9 +1,13 @@
 import { onSnapshot } from '../../src/engine'
 
 const MAGENTA = { r: 255, g: 0, b: 255, a: 255 }
+const LAST_UPDATE = 10
+let updates = 0
 
-await onSnapshot(({ frameId }) => {
-  if (frameId >= 10) {
+await onSnapshot(() => {
+  updates += 1
+
+  if (updates === LAST_UPDATE) {
     process.exit(0)
   }
 

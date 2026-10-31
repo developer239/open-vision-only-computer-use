@@ -1,12 +1,17 @@
 import { onSnapshot } from '../../src/engine'
 import { KEY } from '../../src/protocol'
 
-await onSnapshot(({ frameId }) => {
-  if (frameId >= 3) {
+const LAST_UPDATE = 3
+let updates = 0
+
+await onSnapshot(() => {
+  updates += 1
+
+  if (updates === LAST_UPDATE) {
     process.exit(0)
   }
 
-  if (frameId > 0) {
+  if (updates > 1) {
     return { items: [] }
   }
 
