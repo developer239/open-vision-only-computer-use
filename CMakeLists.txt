@@ -26,7 +26,11 @@ FetchContent_Declare(json
     URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_MakeAvailable(SDL3 json)
+FetchContent_Declare(robot
+    GIT_REPOSITORY https://github.com/developer239/robot-cpp
+    GIT_TAG 809b925e4727c4744a15e517788d778d46439b56
+)
+FetchContent_MakeAvailable(SDL3 json robot)
 
 add_executable(familiar
     engine/src/main.cpp
@@ -35,10 +39,10 @@ add_executable(familiar
 )
 
 if(APPLE)
-    target_sources(familiar PRIVATE engine/src/OverlayWindow.mac.mm)
-    target_link_libraries(familiar PRIVATE "-framework AppKit")
+    target_sources(familiar PRIVATE engine/src/OverlayWindow.mac.mm engine/src/FrameImage.mac.mm)
+    target_link_libraries(familiar PRIVATE "-framework AppKit" "-framework CoreVideo")
 elseif(WIN32)
-    target_sources(familiar PRIVATE engine/src/OverlayWindow.win.cpp)
+    target_sources(familiar PRIVATE engine/src/OverlayWindow.win.cpp engine/src/FrameImage.win.cpp)
 else()
     message(FATAL_ERROR "Familiar supports macOS and Windows")
 endif()
@@ -47,4 +51,4 @@ target_compile_options(familiar PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
-target_link_libraries(familiar PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json)
+target_link_libraries(familiar PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
