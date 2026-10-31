@@ -189,8 +189,8 @@ std::expected<LookResult, std::string> saveLook(
 
   const auto imagePerPoint =
       kImageLongEdge / std::max(region.width, region.height);
-  const auto imageWidth = static_cast<int>(region.width * imagePerPoint);
-  const auto imageHeight = static_cast<int>(region.height * imagePerPoint);
+  const auto imageWidth = static_cast<int>(std::lround(region.width * imagePerPoint));
+  const auto imageHeight = static_cast<int>(std::lround(region.height * imagePerPoint));
 
   // SDL only reads through this pointer when scaling.
   const std::unique_ptr<SDL_Surface, SurfaceDeleter> source(SDL_CreateSurfaceFrom(

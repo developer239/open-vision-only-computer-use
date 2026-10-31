@@ -79,7 +79,7 @@ const start = async (engineOptions: string[]): Promise<void> => {
   const log = openSync(LOG_PATH, 'w')
   const engine = Bun.spawn(
     [ENGINE, ...engineOptions, '--', process.execPath, 'run', join(import.meta.dir, 'server.ts')],
-    { stdio: ['ignore', log, log] }
+    { stdio: ['ignore', log, log], detached: true }
   )
   engine.unref()
 

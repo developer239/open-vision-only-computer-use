@@ -63,7 +63,7 @@ describe('[cli] Familiar', () => {
       path: expect.any(String),
       region: { x: 0, y: 0, width: FRAME_WIDTH, height: FRAME_HEIGHT },
       imageWidth: IMAGE_LONG_EDGE,
-      imageHeight: Math.trunc((FRAME_HEIGHT * IMAGE_LONG_EDGE) / FRAME_WIDTH),
+      imageHeight: Math.round((FRAME_HEIGHT * IMAGE_LONG_EDGE) / FRAME_WIDTH),
     })
     expect(image.subarray(1, 4).toString()).toBe('PNG')
   })
@@ -73,12 +73,12 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('look', '--grid', '100', '50', '200', '100')
+    const { stdout } = await familiar('look', '--grid', '350', '250', '300', '150')
 
     // Assert
     expect(JSON.parse(stdout)).toStrictEqual({
       path: expect.any(String),
-      region: { x: 100, y: 50, width: 200, height: 100 },
+      region: { x: 350, y: 250, width: 300, height: 150 },
       imageWidth: IMAGE_LONG_EDGE,
       imageHeight: IMAGE_LONG_EDGE / 2,
     })
