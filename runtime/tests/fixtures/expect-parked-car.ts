@@ -1,9 +1,19 @@
 import { onSnapshot } from '../../src/engine'
 
 const NOT_FOUND = 3
+const MAX_UPDATES = 10
+let updates = 0
 
 await onSnapshot(({ objects }) => {
-  const car = objects.find(({ label }) => label === 'car')
+  updates += 1
 
-  process.exit(car ? 0 : NOT_FOUND)
+  if (objects.some(({ label }) => label === 'car')) {
+    process.exit(0)
+  }
+
+  if (updates === MAX_UPDATES) {
+    process.exit(NOT_FOUND)
+  }
+
+  return { items: [] }
 })

@@ -30,6 +30,8 @@ On exit the engine prints its frame counts and timings as one line of JSON.
 
 Detection runs on the GPU through ONNX Runtime's WebGPU provider at up to 10 times a second, and scripts receive the objects in each snapshot. The test that runs it is skipped unless the model has been downloaded.
 
+The runtime gives each object an `id` that follows it between frames. In a real game most boxes flicker, so scripts only see an object once it has lasted three detections in a row, about 200 ms.
+
 Scripts return what to draw and what to do. Without `--allow-input` an action stops the engine with an error. With it, the engine performs actions in order, F12 stops everything, and keys still held are released on exit. `decide()` asks a local Gemma model through `llama-server` to pick one of a fixed set of options, and takes a few hundred milliseconds, so scripts run it alongside their frames rather than waiting for it.
 
 The engine captures the primary monitor and leaves its own overlay out of the frames. Screen capture works on macOS only for now, so on Windows only the `--overlay-out` mode runs. The overlay needs apps to be windowed or borderless, because it cannot draw over exclusive fullscreen.

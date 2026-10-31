@@ -3,11 +3,15 @@ import type { IDetectedObject, ITrackedObject } from './protocol'
 const MIN_OVERLAP = 0.2
 // About a second at the detection rate, long enough to survive a short occlusion.
 const MAX_MISSED_UPDATES = 10
+// In a real game most boxes flicker for an update or two, so scripts only see an
+// object once it has lasted this many updates in a row, about 200 ms.
+const MIN_HITS = 3
 
 interface ITrack extends ITrackedObject {
   velocityX: number
   velocityY: number
   missedUpdates: number
+  hits: number
 }
 
 interface IMatch {
@@ -28,6 +32,28 @@ const overlapOf = (a: IDetectedObject, b: IDetectedObject): number => {
   return shared / (a.width * a.height + b.width * b.height - shared)
 }
 
+const matchTracks = (tracks: ITrack[], detections: IDetectedObject[]): Map<ITrack, IDetectedObject> => {
+  const candidates = tracks
+    .flatMap((track): IMatch[] =>
+      detections.map((detection) => ({ track, detection, overlap: overlapOf(track, detection) }))
+    )
+    .filter(({ overlap }) => overlap >= MIN_OVERLAP)
+    // Older tracks win ties, so the same input always gives the same ids.
+    .sort((a, b) => (a.overlap === b.overlap ? a.track.id - b.track.id : b.overlap - a.overlap))
+
+  const matches = new Map<ITrack, IDetectedObject>()
+  const taken = new Set<IDetectedObject>()
+
+  for (const { track, detection } of candidates) {
+    if (!matches.has(track) && !taken.has(detection)) {
+      matches.set(track, detection)
+      taken.add(detection)
+    }
+  }
+
+  return matches
+}
+
 // Gives each detected object an id that follows it between frames, by matching
 // boxes against where each known object should be by now. Labels may change
 // between frames, so they play no part in the match.
@@ -41,23 +67,8 @@ export const createTracker = (): ((detections: IDetectedObject[]) => ITrackedObj
       x: track.x + track.velocityX,
       y: track.y + track.velocityY,
     }))
-    const candidates = predicted
-      .flatMap((track): IMatch[] =>
-        detections.map((detection) => ({ track, detection, overlap: overlapOf(track, detection) }))
-      )
-      .filter(({ overlap }) => overlap >= MIN_OVERLAP)
-      // Older tracks win ties, so the same input always gives the same ids.
-      .sort((a, b) => (a.overlap === b.overlap ? a.track.id - b.track.id : b.overlap - a.overlap))
-
-    const matches = new Map<ITrack, IDetectedObject>()
-    const taken = new Set<IDetectedObject>()
-
-    for (const { track, detection } of candidates) {
-      if (!matches.has(track) && !taken.has(detection)) {
-        matches.set(track, detection)
-        taken.add(detection)
-      }
-    }
+    const matches = matchTracks(predicted, detections)
+    const taken = new Set(matches.values())
 
     const results: ITrackedObject[] = []
     const updated: ITrack[] = []
@@ -66,29 +77,30 @@ export const createTracker = (): ((detections: IDetectedObject[]) => ITrackedObj
       const detection = matches.get(track)
 
       if (detection) {
-        const { id, x, y, velocityX, velocityY } = track
+        const { id, x, y, velocityX, velocityY, hits } = track
         // The prediction already holds the last velocity, so undo it to measure.
         const object = { ...detection, id }
 
-        results.push(object)
+        if (hits + 1 >= MIN_HITS) {
+          results.push(object)
+        }
+
         updated.push({
           ...object,
+          hits: hits + 1,
           velocityX: detection.x - (x - velocityX),
           velocityY: detection.y - (y - velocityY),
           missedUpdates: 0,
         })
-      } else if (track.missedUpdates < MAX_MISSED_UPDATES) {
+      } else if (track.hits >= MIN_HITS && track.missedUpdates < MAX_MISSED_UPDATES) {
         updated.push({ ...track, missedUpdates: track.missedUpdates + 1 })
       }
     }
 
     for (const detection of detections) {
       if (!taken.has(detection)) {
-        const object = { ...detection, id: nextId }
-
+        updated.push({ ...detection, id: nextId, velocityX: 0, velocityY: 0, missedUpdates: 0, hits: 1 })
         nextId += 1
-        results.push(object)
-        updated.push({ ...object, velocityX: 0, velocityY: 0, missedUpdates: 0 })
       }
     }
 
