@@ -21,7 +21,6 @@ void configureOverlayWindow(SDL_Window* window) {
 
   // A layered window stays invisible until its attributes are set.
   SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-  SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 }
 
 }  // namespace familiar

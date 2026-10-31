@@ -130,7 +130,6 @@ std::expected<Overlay, std::string> Overlay::onDesktop() {
         .window = decltype(Target::window)(
             SDL_CreateWindowWithProperties(properties)
         ),
-        .bounds = bounds,
     };
     SDL_DestroyProperties(properties);
     if (!target.window) return std::unexpected(sdlError("Create overlay"));
@@ -138,8 +137,18 @@ std::expected<Overlay, std::string> Overlay::onDesktop() {
     target.renderer.reset(SDL_CreateRenderer(target.window.get(), nullptr));
     if (!target.renderer) return std::unexpected(sdlError("Create renderer"));
 
-    const auto density = SDL_GetWindowPixelDensity(target.window.get());
-    SDL_SetRenderScale(target.renderer.get(), density, density);
+    // Draw items use the same points as the mouse and capture: pixels divided by
+    // the display's scale. SDL's window units are points on macOS but pixels on
+    // Windows, so its bounds convert through the density to reach them.
+    const auto scale = SDL_GetWindowDisplayScale(target.window.get());
+    const auto pointsPerUnit =
+        SDL_GetWindowPixelDensity(target.window.get()) / scale;
+
+    target.origin = {
+        .x = static_cast<float>(bounds.x) * pointsPerUnit,
+        .y = static_cast<float>(bounds.y) * pointsPerUnit,
+    };
+    SDL_SetRenderScale(target.renderer.get(), scale, scale);
     SDL_SetRenderDrawBlendMode(target.renderer.get(), SDL_BLENDMODE_BLEND);
     configureOverlayWindow(target.window.get());
 
@@ -156,7 +165,6 @@ std::expected<Overlay, std::string> Overlay::offscreen(
       .surface = decltype(Target::surface)(
           SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32)
       ),
-      .bounds = {.x = 0, .y = 0, .w = width, .h = height},
   };
   if (!target.surface) return std::unexpected(sdlError("Create surface"));
 
@@ -180,12 +188,7 @@ void Overlay::render(const DrawList& list) {
     SDL_RenderClear(renderer);
 
     for (const auto& item : list.items) {
-      draw(
-          renderer,
-          item,
-          static_cast<float>(target.bounds.x),
-          static_cast<float>(target.bounds.y)
-      );
+      draw(renderer, item, target.origin.x, target.origin.y);
     }
 
     SDL_RenderPresent(renderer);

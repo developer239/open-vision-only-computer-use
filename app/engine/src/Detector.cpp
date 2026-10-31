@@ -22,12 +22,6 @@ constexpr const char* kInputName = "pixel_values";
 constexpr std::array<const char*, 2> kOutputNames{"logits", "pred_boxes"};
 constexpr std::size_t kBoxValues = 4;
 
-Ort::Env& ortEnv() {
-  static Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "familiar");
-
-  return env;
-}
-
 // Nearest sampling is enough: the model works at a fraction of screen size, and
 // this runs on every detection.
 void fillInput(
@@ -77,7 +71,7 @@ std::expected<std::unique_ptr<Detector>, std::string> Detector::load(
     }
 
     // The environment has to exist before any other ONNX Runtime object.
-    auto& env = ortEnv();
+    Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "familiar");
     Ort::SessionOptions options;
     options.AppendExecutionProvider("WebGPU");
 
@@ -89,7 +83,9 @@ std::expected<std::unique_ptr<Detector>, std::string> Detector::load(
 #endif
 
     return std::unique_ptr<Detector>(
-        new Detector(std::move(session), inputSize, std::move(labels))
+        new Detector(
+            std::move(env), std::move(session), inputSize, std::move(labels)
+        )
     );
   } catch (const std::exception& error) {
     return std::unexpected(std::format("Load {}: {}", modelPath, error.what()));
@@ -97,10 +93,11 @@ std::expected<std::unique_ptr<Detector>, std::string> Detector::load(
 }
 
 Detector::Detector(
-    Ort::Session session, const std::size_t inputSize,
+    Ort::Env env, Ort::Session session, const std::size_t inputSize,
     std::vector<std::string> labels
 )
-    : session_(std::move(session)),
+    : env_(std::move(env)),
+      session_(std::move(session)),
       labels_(std::move(labels)),
       inputSize_(inputSize),
       input_(3 * inputSize * inputSize) {}

@@ -42,6 +42,17 @@ FetchContent_Declare(onnxruntime
 )
 FetchContent_MakeAvailable(SDL3 json robot onnxruntime)
 
+# The Windows release of ONNX Runtime has no GPU providers. The npm package of
+# the same version does, and its DLL exports the same API as the release's
+# import library.
+if(WIN32)
+    FetchContent_Declare(onnxruntime_gpu
+        URL https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(onnxruntime_gpu)
+endif()
+
 add_executable(familiar
     app/engine/src/main.cpp
     app/engine/src/Detector.cpp
@@ -75,9 +86,12 @@ elseif(WIN32)
     target_link_libraries(familiar PRIVATE ${onnxruntime_SOURCE_DIR}/lib/onnxruntime.lib)
 
     # Windows ships an older onnxruntime.dll that would otherwise be loaded.
+    set(ORT_DLLS ${onnxruntime_gpu_SOURCE_DIR}/bin/napi-v6/win32/x64)
     add_custom_command(TARGET familiar POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${onnxruntime_SOURCE_DIR}/lib/onnxruntime.dll
+            ${ORT_DLLS}/onnxruntime.dll
+            ${ORT_DLLS}/DirectML.dll
+            ${ORT_DLLS}/dxcompiler.dll
             $<TARGET_FILE_DIR:familiar>
     )
 endif()

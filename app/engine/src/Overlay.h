@@ -45,7 +45,7 @@ class Overlay final {
     std::unique_ptr<SDL_Window, WindowDeleter> window;
     std::unique_ptr<SDL_Surface, SurfaceDeleter> surface;
     std::unique_ptr<SDL_Renderer, RendererDeleter> renderer;
-    SDL_Rect bounds{};
+    SDL_FPoint origin{};
   };
 
   std::vector<Target> targets_;

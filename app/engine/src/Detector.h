@@ -30,10 +30,13 @@ class Detector final {
 
  private:
   Detector(
-      Ort::Session session, std::size_t inputSize,
+      Ort::Env env, Ort::Session session, std::size_t inputSize,
       std::vector<std::string> labels
   );
 
+  // Released with the detector rather than while the process exits, because
+  // stopping GPU threads during DLL unload can hang on Windows.
+  Ort::Env env_;
   Ort::Session session_;
   std::vector<std::string> labels_;
   std::size_t inputSize_;

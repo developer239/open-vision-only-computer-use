@@ -424,6 +424,7 @@ int run(const Options& options) {
       }
           .dump()
   );
+  std::fflush(stdout);
 
   if (options.captureOut) {
     const auto frame = pipeline.takeLastFrame();
