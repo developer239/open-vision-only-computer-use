@@ -30,19 +30,31 @@ FetchContent_Declare(robot
     GIT_REPOSITORY https://github.com/developer239/robot-cpp
     GIT_TAG 809b925e4727c4744a15e517788d778d46439b56
 )
-FetchContent_MakeAvailable(SDL3 json robot)
+if(APPLE)
+    set(ORT_PACKAGE onnxruntime-osx-arm64-1.31.1.tgz)
+elseif(WIN32)
+    set(ORT_PACKAGE onnxruntime-win-x64-1.31.1.zip)
+endif()
+
+FetchContent_Declare(onnxruntime
+    URL https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/${ORT_PACKAGE}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(SDL3 json robot onnxruntime)
 
 add_executable(familiar
     engine/src/main.cpp
+    engine/src/Detector.cpp
+    engine/src/Frame.cpp
     engine/src/Overlay.cpp
     engine/src/Runtime.cpp
 )
 
 if(APPLE)
-    target_sources(familiar PRIVATE engine/src/OverlayWindow.mac.mm engine/src/FrameImage.mac.mm)
+    target_sources(familiar PRIVATE engine/src/OverlayWindow.mac.mm engine/src/Frame.mac.mm)
     target_link_libraries(familiar PRIVATE "-framework AppKit" "-framework CoreVideo")
 elseif(WIN32)
-    target_sources(familiar PRIVATE engine/src/OverlayWindow.win.cpp engine/src/FrameImage.win.cpp)
+    target_sources(familiar PRIVATE engine/src/OverlayWindow.win.cpp engine/src/Frame.win.cpp)
 else()
     message(FATAL_ERROR "Familiar supports macOS and Windows")
 endif()
@@ -52,3 +64,19 @@ target_compile_options(familiar PRIVATE
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
 target_link_libraries(familiar PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
+
+target_include_directories(familiar PRIVATE ${onnxruntime_SOURCE_DIR}/include)
+
+if(APPLE)
+    target_link_libraries(familiar PRIVATE ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.dylib)
+    set_target_properties(familiar PROPERTIES BUILD_RPATH ${onnxruntime_SOURCE_DIR}/lib)
+elseif(WIN32)
+    target_link_libraries(familiar PRIVATE ${onnxruntime_SOURCE_DIR}/lib/onnxruntime.lib)
+
+    # Windows ships an older onnxruntime.dll that would otherwise be loaded.
+    add_custom_command(TARGET familiar POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${onnxruntime_SOURCE_DIR}/lib/onnxruntime.dll
+            $<TARGET_FILE_DIR:familiar>
+    )
+endif()

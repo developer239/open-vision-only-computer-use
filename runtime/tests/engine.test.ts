@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +13,7 @@ const BMP_HEIGHT_FIELD = 22
 const BMP_BYTES_PER_PIXEL = 4
 const OFFSCREEN_WIDTH = 640
 const OFFSCREEN_HEIGHT = 360
+const DETECTOR_MODEL = 'models/rfdetr_nano.onnx'
 
 interface IRun {
   exitCode: number
@@ -19,11 +21,20 @@ interface IRun {
   imagePath: string
 }
 
-const runFixture = async (fixture: string): Promise<IRun> => {
+const runFixture = async (fixture: string, engineOptions: string[] = []): Promise<IRun> => {
   const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
   const imagePath = join(directory, 'overlay.bmp')
   const engine = Bun.spawn(
-    [ENGINE, '--overlay-out', imagePath, '--', process.execPath, 'run', `runtime/tests/fixtures/${fixture}.ts`],
+    [
+      ENGINE,
+      '--overlay-out',
+      imagePath,
+      ...engineOptions,
+      '--',
+      process.execPath,
+      'run',
+      `runtime/tests/fixtures/${fixture}.ts`,
+    ],
     { stderr: 'ignore' }
   )
   const output = await new Response(engine.stdout).text()
@@ -61,6 +72,21 @@ describe('[engine] Runtime process', () => {
     expect(exitCode).toBe(0)
     expect(stats.frames).toBeGreaterThanOrEqual(STALL_FRAMES * 0.9)
     expect(stats.drawLists).toBeLessThan(stats.frames / 2)
+  })
+
+  // Needs `bun tools/fetch-detector.ts` and a GPU, so it does not run in CI.
+  test.skipIf(!existsSync(DETECTOR_MODEL))('should detect the car in a saved game frame', async () => {
+    // Act
+    const { exitCode, stats } = await runFixture('expect-parked-car', [
+      '--frame-in',
+      'runtime/tests/fixtures/ets2-night.bmp',
+      '--detector',
+      DETECTOR_MODEL,
+    ])
+
+    // Assert
+    expect(exitCode).toBe(0)
+    expect(stats.frames).toBeGreaterThan(0)
   })
 
   test('should exit with the code of the script', async () => {

@@ -13,12 +13,34 @@
 // counterpart is runtime/src/protocol.ts, and the two change together.
 namespace familiar {
 
+// A rectangle in global desktop points, across every monitor.
+struct DesktopRect {
+  float x = 0;
+  float y = 0;
+  float width = 0;
+  float height = 0;
+};
+
+struct DetectedObject {
+  std::string label;
+  float confidence = 0;
+  float x = 0;
+  float y = 0;
+  float width = 0;
+  float height = 0;
+};
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
+    DetectedObject, label, confidence, x, y, width, height
+)
+
 struct Snapshot {
   std::int64_t frameId = 0;
   std::int64_t captureTimeNs = 0;
+  std::vector<DetectedObject> objects;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Snapshot, frameId, captureTimeNs)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Snapshot, frameId, captureTimeNs, objects)
 
 struct Color {
   std::uint8_t r = 0;

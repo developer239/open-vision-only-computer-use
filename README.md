@@ -4,7 +4,7 @@ A companion that watches your screen, understands it, shows what it thinks on an
 
 ## How it fits together
 
-- `engine/` is the native process, in C++23. It owns the main thread, the overlay and screen capture, and will own detection.
+- `engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
 - `runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
 
 They exchange newline-delimited JSON over the child's stdin and stdout, typed in `engine/src/Protocol.h` and `runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
@@ -17,10 +17,15 @@ bun run build
 build/familiar -- bun run examples/hello-overlay.ts          # draw on the desktop
 build/familiar -- bun --watch run examples/hello-overlay.ts  # reload the script on save
 build/familiar --capture-out frame.bmp -- bun run script.ts  # also save the last captured frame
-build/familiar --overlay-out frame.bmp -- bun run script.ts  # no screen access: simulated clock, offscreen overlay
+build/familiar --overlay-out frame.bmp -- bun run script.ts  # no screen access, offscreen overlay
+bun tools/fetch-detector.ts rfdetr_nano                      # download a detector into models/
+build/familiar --detector models/rfdetr_nano.onnx -- bun run examples/show-detections.ts
+build/familiar --overlay-out out.bmp --frame-in in.bmp --detector models/rfdetr_nano.onnx -- bun run script.ts  # test on a saved image
 bun run test
 ```
 
-On exit the engine prints its frame counts and round-trip latency as one line of JSON.
+On exit the engine prints its frame counts and timings as one line of JSON.
+
+Detection runs on the GPU through ONNX Runtime's WebGPU provider at up to 10 times a second, and scripts receive the objects in each snapshot. The test that runs it is skipped unless the model has been downloaded.
 
 The engine captures the primary monitor and leaves its own overlay out of the frames. Screen capture works on macOS only for now, so on Windows only the `--overlay-out` mode runs. The overlay needs apps to be windowed or borderless, because it cannot draw over exclusive fullscreen.

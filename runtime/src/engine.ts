@@ -21,7 +21,8 @@ export const onSnapshot = async (draw: (snapshot: ISnapshot) => DrawItem[] | Pro
     }
 
     const snapshot = JSON.parse(newest) as ISnapshot
-    const list: IDrawList = { ...snapshot, items: await draw(snapshot) }
+    const { frameId, captureTimeNs } = snapshot
+    const list: IDrawList = { frameId, captureTimeNs, items: await draw(snapshot) }
 
     process.stdout.write(`${JSON.stringify(list)}\n`)
   }

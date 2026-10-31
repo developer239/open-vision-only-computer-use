@@ -13,8 +13,10 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <nlohmann/json.hpp>
 
-#include "FrameImage.h"
+#include "Detector.h"
+#include "Frame.h"
 #include "Latest.h"
 #include "Overlay.h"
 #include "Runtime.h"
@@ -25,21 +27,28 @@ namespace familiar {
 namespace {
 
 constexpr auto kFrameInterval = std::chrono::nanoseconds(1'000'000'000 / 60);
+constexpr auto kDetectionInterval = std::chrono::milliseconds(100);
 constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
 constexpr double kNsPerMs = 1'000'000.0;
 
 constexpr std::string_view kUsage =
-    "Usage: familiar [--overlay-out <file.bmp> | --capture-out <file.bmp>] -- "
-    "<command> [args...]\n"
-    "  --overlay-out  draw offscreen on a simulated clock and save the last "
-    "overlay, touching neither the screen nor the desktop\n"
-    "  --capture-out  save the last frame captured from the screen";
+    "Usage: familiar [options] -- <command> [args...]\n"
+    "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
+    "  --capture-out <file.bmp>  save the last frame captured from the screen\n"
+    "  --frame-in <file.bmp>     use this image instead of the screen\n"
+    "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model";
 
 struct Options {
   std::optional<std::string> overlayOut;
   std::optional<std::string> captureOut;
+  std::optional<std::string> frameIn;
+  std::optional<std::string> detector;
   std::vector<std::string> command;
+
+  // The screen stays untouched when an image or an offscreen overlay is asked
+  // for, so these runs work anywhere, including in CI.
+  [[nodiscard]] bool capturesScreen() const { return !overlayOut && !frameIn; }
 };
 
 std::optional<Options> parseOptions(const std::span<char*> arguments) {
@@ -61,53 +70,132 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       options.overlayOut = arguments[i];
     } else if (argument == "--capture-out") {
       options.captureOut = arguments[i];
+    } else if (argument == "--frame-in") {
+      options.frameIn = arguments[i];
+    } else if (argument == "--detector") {
+      options.detector = arguments[i];
     } else {
       return std::nullopt;
     }
   }
 
   if (options.command.empty()) return std::nullopt;
-  if (options.overlayOut && options.captureOut) return std::nullopt;
+  if (options.captureOut && !options.capturesScreen()) return std::nullopt;
 
   return options;
 }
 
-double percentileMs(
-    const std::vector<std::int64_t>& sortedNs, const double percentile
-) {
-  if (sortedNs.empty()) return 0;
+struct Percentiles {
+  double p50 = 0;
+  double p99 = 0;
+  double max = 0;
+};
 
-  const auto last = static_cast<double>(sortedNs.size() - 1);
-  const auto index = static_cast<std::size_t>(percentile * last);
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Percentiles, p50, p99, max)
 
-  return static_cast<double>(sortedNs[index]) / kNsPerMs;
-}
+Percentiles percentilesMs(std::vector<std::int64_t> valuesNs) {
+  if (valuesNs.empty()) return {};
 
-void printStats(
-    const std::int64_t frames, const std::int64_t renders,
-    std::vector<std::int64_t> captureAgesNs,
-    std::vector<std::int64_t> latenciesNs
-) {
-  std::ranges::sort(captureAgesNs);
-  std::ranges::sort(latenciesNs);
-  std::println(
-      R"({{"frames":{},"drawLists":{},"renders":{},"captureAgeMs":{{"p50":{:.2f},"p99":{:.2f},"max":{:.2f}}},"latencyMs":{{"p50":{:.2f},"p99":{:.2f},"max":{:.2f}}}}})",
-      frames,
-      latenciesNs.size(),
-      renders,
-      percentileMs(captureAgesNs, 0.5),
-      percentileMs(captureAgesNs, 0.99),
-      percentileMs(captureAgesNs, 1.0),
-      percentileMs(latenciesNs, 0.5),
-      percentileMs(latenciesNs, 0.99),
-      percentileMs(latenciesNs, 1.0)
-  );
+  std::ranges::sort(valuesNs);
+
+  const auto at = [&](const double fraction) {
+    const auto last = static_cast<double>(valuesNs.size() - 1);
+    const auto index = static_cast<std::size_t>(fraction * last);
+
+    return static_cast<double>(valuesNs[index]) / kNsPerMs;
+  };
+
+  return {.p50 = at(0.5), .p99 = at(0.99), .max = at(1.0)};
 }
 
 void requestQuit() {
   SDL_Event event{.type = SDL_EVENT_QUIT};
   SDL_PushEvent(&event);
 }
+
+// Everything between frames arriving and scripts seeing them.
+class Pipeline final {
+ public:
+  Pipeline(Runtime& runtime, Detector* detector, const DesktopRect& shows)
+      : runtime_(runtime), detector_(detector), shows_(shows) {
+    if (detector_) {
+      detection_ = std::jthread([this](const std::stop_token& stop) {
+        detectLoop(stop);
+      });
+    }
+  }
+
+  void onFrame(const Frame& frame) {
+    const auto frameId = frames_.fetch_add(1);
+
+    if (detector_) {
+      latest_.publish({.frame = frame, .frameId = frameId});
+    } else {
+      runtime_.send({.frameId = frameId, .captureTimeNs = frame.captureTimeNs});
+    }
+
+    if (keepsLastFrame_) lastFrame_.publish(frame);
+  }
+
+  void keepLastFrame() { keepsLastFrame_ = true; }
+
+  void stop() {
+    if (!detection_.joinable()) return;
+
+    detection_.request_stop();
+    detection_.join();
+  }
+
+  std::optional<Frame> takeLastFrame() { return lastFrame_.tryTake(); }
+  [[nodiscard]] std::int64_t frames() const { return frames_; }
+
+  // Safe to read only after stop().
+  [[nodiscard]] const std::vector<std::int64_t>& detectionsNs() const {
+    return detectionsNs_;
+  }
+
+ private:
+  struct NumberedFrame {
+    Frame frame;
+    std::int64_t frameId = 0;
+  };
+
+  void detectLoop(const std::stop_token& stop) {
+    auto next = std::chrono::steady_clock::now();
+
+    while (const auto newest = latest_.take(stop)) {
+      const auto started = nowNs();
+      auto objects = detector_->detect(newest->frame, shows_);
+
+      detectionsNs_.push_back(nowNs() - started);
+
+      if (!objects) {
+        std::println(stderr, "{}", objects.error());
+        requestQuit();
+        return;
+      }
+
+      runtime_.send({
+          .frameId = newest->frameId,
+          .captureTimeNs = newest->frame.captureTimeNs,
+          .objects = std::move(*objects),
+      });
+
+      next += kDetectionInterval;
+      std::this_thread::sleep_until(next);
+    }
+  }
+
+  Runtime& runtime_;
+  Detector* detector_;
+  DesktopRect shows_;
+  std::atomic<std::int64_t> frames_ = 0;
+  std::atomic<bool> keepsLastFrame_ = false;
+  std::vector<std::int64_t> detectionsNs_;
+  Latest<NumberedFrame> latest_;
+  Latest<Frame> lastFrame_;
+  std::jthread detection_;
+};
 
 int run(const Options& options) {
   SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
@@ -126,33 +214,25 @@ int run(const Options& options) {
     return 1;
   }
 
-  auto runtime = Runtime::start(options.command);
-  if (!runtime) {
-    std::println(stderr, "{}", runtime.error());
-    return 1;
+  std::unique_ptr<Detector> detector;
+  if (options.detector) {
+    auto loaded = Detector::load(*options.detector);
+    if (!loaded) {
+      std::println(stderr, "{}", loaded.error());
+      return 1;
+    }
+
+    detector = std::move(*loaded);
   }
 
-  std::atomic<std::int64_t> frames = 0;
-  std::vector<std::int64_t> captureAgesNs;
-  Latest<robot::VideoFrame> lastFrame;
   std::unique_ptr<robot::Session> session;
-  std::optional<robot::WindowStream> capture;
-  std::jthread clock;
+  DesktopRect shows{
+      .width = static_cast<float>(kOffscreenWidth),
+      .height = static_cast<float>(kOffscreenHeight),
+  };
+  std::uint32_t monitorId = 0;
 
-  if (options.overlayOut) {
-    clock = std::jthread([&](const std::stop_token& stop) {
-      auto next = std::chrono::steady_clock::now();
-
-      while (!stop.stop_requested()) {
-        next += kFrameInterval;
-        (*runtime)->send({
-            .frameId = frames.fetch_add(1),
-            .captureTimeNs = nowNs(),
-        });
-        std::this_thread::sleep_until(next);
-      }
-    });
-  } else {
+  if (options.capturesScreen()) {
     auto created = robot::Session::create();
     if (!created) {
       std::println(stderr, "Start capture: {}", created.error().message);
@@ -174,23 +254,50 @@ int run(const Options& options) {
       return 1;
     }
 
+    const auto& bounds = primary->logicalBounds;
+    monitorId = primary->id;
+    shows = {
+        .x = static_cast<float>(bounds.origin.x),
+        .y = static_cast<float>(bounds.origin.y),
+        .width = static_cast<float>(bounds.size.width),
+        .height = static_cast<float>(bounds.size.height),
+    };
+  }
+
+  auto runtime = Runtime::start(options.command);
+  if (!runtime) {
+    std::println(stderr, "{}", runtime.error());
+    return 1;
+  }
+
+  Pipeline pipeline(**runtime, detector.get(), shows);
+  std::vector<std::int64_t> captureAgesNs;
+  std::optional<robot::WindowStream> capture;
+  std::jthread clock;
+
+  if (options.captureOut) pipeline.keepLastFrame();
+
+  if (options.capturesScreen()) {
     auto stream = session->windows().streamMonitor(
-        primary->id,
+        monitorId,
         {},
-        [&](const robot::VideoFrame& frame) {
+        [&](const robot::VideoFrame& video) {
           const auto captureTimeNs =
               std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  frame.info().capturedAt.time_since_epoch()
+                  video.info().capturedAt.time_since_epoch()
               )
                   .count();
 
           captureAgesNs.push_back(nowNs() - captureTimeNs);
-          (*runtime)->send({
-              .frameId = frames.fetch_add(1),
-              .captureTimeNs = captureTimeNs,
-          });
 
-          if (options.captureOut) lastFrame.publish(frame);
+          auto frame = frameFromCapture(video, captureTimeNs);
+          if (!frame) {
+            std::println(stderr, "{}", frame.error());
+            requestQuit();
+            return;
+          }
+
+          pipeline.onFrame(*frame);
         },
         [](const robot::Error& error) {
           std::println(stderr, "Capture stopped: {}", error.message);
@@ -203,6 +310,30 @@ int run(const Options& options) {
     }
 
     capture = std::move(*stream);
+  } else {
+    Frame source;
+
+    if (options.frameIn) {
+      auto loaded = loadFrame(*options.frameIn);
+      if (!loaded) {
+        std::println(stderr, "{}", loaded.error());
+        return 1;
+      }
+
+      source = *loaded;
+    }
+
+    clock = std::jthread([&pipeline, source](const std::stop_token& stop) {
+      auto next = std::chrono::steady_clock::now();
+      auto frame = source;
+
+      while (!stop.stop_requested()) {
+        next += kFrameInterval;
+        frame.captureTimeNs = nowNs();
+        pipeline.onFrame(frame);
+        std::this_thread::sleep_until(next);
+      }
+    });
   }
 
   std::int64_t renders = 0;
@@ -225,17 +356,31 @@ int run(const Options& options) {
 
   if (capture) capture->stop();
 
+  pipeline.stop();
+
   const auto exitCode = (*runtime)->stop();
-  printStats(frames, renders, captureAgesNs, (*runtime)->latenciesNs());
+
+  std::println(
+      "{}",
+      nlohmann::json{
+          {"frames", pipeline.frames()},
+          {"drawLists", (*runtime)->latenciesNs().size()},
+          {"renders", renders},
+          {"captureAgeMs", percentilesMs(captureAgesNs)},
+          {"detectionMs", percentilesMs(pipeline.detectionsNs())},
+          {"latencyMs", percentilesMs((*runtime)->latenciesNs())},
+      }
+          .dump()
+  );
 
   if (options.captureOut) {
-    const auto frame = lastFrame.tryTake();
+    const auto frame = pipeline.takeLastFrame();
     if (!frame) {
       std::println(stderr, "No frame was captured");
       return 1;
     }
 
-    if (const auto saved = saveFrameImage(*frame, *options.captureOut); !saved) {
+    if (const auto saved = saveFrame(*frame, *options.captureOut); !saved) {
       std::println(stderr, "{}", saved.error());
       return 1;
     }

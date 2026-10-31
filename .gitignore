@@ -1,6 +1,7 @@
 /.claude/
 /.idea/
 /.opencode/
+/models/
 /build/
 /cmake-build-*/
 /node_modules/
