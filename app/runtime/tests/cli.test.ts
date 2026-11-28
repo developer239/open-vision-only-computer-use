@@ -335,6 +335,63 @@ describe('[cli] Familiar', () => {
     ])
   })
 
+  test('should press a key as many times as asked in one command', async () => {
+    // Arrange
+    const { actionsPath } = await startOnSavedFrame()
+
+    // Act
+    await familiar('press', 'down', '3')
+
+    // Assert
+    const actions = (await readFile(actionsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as unknown)
+
+    expect(actions).toStrictEqual([
+      { type: 'key-down', key: 0x51 },
+      { type: 'key-up', key: 0x51 },
+      { type: 'key-down', key: 0x51 },
+      { type: 'key-up', key: 0x51 },
+      { type: 'key-down', key: 0x51 },
+      { type: 'key-up', key: 0x51 },
+    ])
+  })
+
+  test('should press the keys that move through a long list', async () => {
+    // Arrange
+    const { actionsPath } = await startOnSavedFrame()
+
+    // Act
+    await familiar('press', 'end')
+    await familiar('press', 'pagedown')
+
+    // Assert
+    const actions = (await readFile(actionsPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as unknown)
+
+    expect(actions).toStrictEqual([
+      { type: 'key-down', key: 0x4d },
+      { type: 'key-up', key: 0x4d },
+      { type: 'key-down', key: 0x4e },
+      { type: 'key-up', key: 0x4e },
+    ])
+  })
+
+  test('should refuse a repeat count that is not a whole number from 1', async () => {
+    // Arrange
+    await startOnSavedFrame()
+
+    // Act
+    const { exitCode, stderr } = await familiar('press', 'down', '0')
+
+    // Assert
+    expect(exitCode).toBe(1)
+    expect(stderr).toContain('how many times')
+  })
+
   test('should write text at a place on the overlay until it is erased', async () => {
     // Arrange
     const { overlayPath } = await startOnSavedFrame()

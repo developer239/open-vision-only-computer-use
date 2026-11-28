@@ -17,7 +17,7 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   bun run familiar click <id> [button]     click the center of a mark, and remove the mark
   bun run familiar tap [--right] x y w h <label>  click a place you already trust, in one step; the user sees it
   bun run familiar type <text>             type text
-  bun run familiar press <key>             press a key or a combination such as ctrl+s: ${Object.keys(KEY).join(' ')}
+  bun run familiar press <key> [count]     press a key or a combination such as ctrl+s, count times in one command: ${Object.keys(KEY).join(' ')}
   bun run familiar wait <seconds>          wait for something on screen to finish
   bun run familiar monitor <name> x y w h  keep reading a region; every command then also prints it
   bun run familiar monitor <name> stop

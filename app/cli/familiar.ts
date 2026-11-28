@@ -121,7 +121,15 @@ const mark = (args: string[]): Promise<unknown> => {
   return call('mark', { x, y, width, height, label })
 }
 
-const press = (combination = ''): Promise<unknown> => {
+const press = (combination = '', repeat = '1'): Promise<unknown> => {
+  const count = Number(repeat)
+
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error(
+      'press takes a key or combination and, optionally, how many times to press it: a whole number from 1'
+    )
+  }
+
   const keys = combination.split('+').map((name) => {
     const key = KEY[name.toUpperCase()]
 
@@ -131,10 +139,11 @@ const press = (combination = ''): Promise<unknown> => {
 
     return key
   })
-  const actions: Action[] = [
+  const once: Action[] = [
     ...keys.map((key): Action => ({ type: 'key-down', key })),
     ...keys.toReversed().map((key): Action => ({ type: 'key-up', key })),
   ]
+  const actions = Array.from({ length: count }, () => once).flat()
 
   return call('act', { actions })
 }
@@ -272,7 +281,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   reflex,
   replay,
   type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
-  press: ([name]) => press(name),
+  press: ([name, repeat]) => press(name, repeat),
   ask: (args) => ask(args.join(' ')),
 }
 
