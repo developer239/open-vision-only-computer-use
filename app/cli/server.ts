@@ -142,6 +142,9 @@ let lastObservedMs = 0
 let listeningUntilMs = 0
 let speakers = 0
 let speech: Promise<unknown> = Promise.resolve()
+// Speech queued before the latest interruption is skipped when its turn comes.
+let speechEpoch = 0
+let speaking: ReturnType<typeof Bun.spawn> | undefined
 let isVoiceTurn = false
 let latestActivity = ''
 let lastCommand = ''
@@ -572,7 +575,11 @@ const startListening = (durationMs = LISTENING_MS): Promise<unknown> => {
   return show()
 }
 
-const speakNow = async (text: string): Promise<void> => {
+const speakNow = async (text: string, epoch: number): Promise<void> => {
+  if (epoch !== speechEpoch) {
+    return
+  }
+
   const command =
     process.platform === 'win32'
       ? [
@@ -583,35 +590,54 @@ const speakNow = async (text: string): Promise<void> => {
         ]
       : ['say', text]
 
-  await Bun.spawn(command, {
+  speaking = Bun.spawn(command, {
     env: { ...process.env, FAMILIAR_SAY: text },
     stdin: 'ignore',
     stdout: 'ignore',
     windowsHide: true,
-  }).exited
+  })
+
+  await speaking.exited
 }
 
-// One at a time and in order, with the microphone ignored so it does not hear itself.
+// One at a time and in order. What the microphone hears meanwhile is mostly the agent itself, so see actOnSpeech.
 const speak = (text: string): void => {
   if (IS_SILENT) {
     return
   }
 
+  const epoch = speechEpoch
+
   speakers += 1
   speech = speech
-    .then(() => speakNow(text))
+    .then(() => speakNow(text, epoch))
     .catch(console.error)
     .finally(() => {
       speakers -= 1
     })
 }
 
-const actOnSpeech = async (heard: string): Promise<void> => {
+// Cuts off what is being said and drops what was queued behind it.
+const stopSpeaking = (): void => {
+  speechEpoch += 1
+  speaking?.kill()
+}
+
+const actOnSpeech = async (heard: string, isHeardWhileSpeaking: boolean): Promise<void> => {
   const wakePhrase = WAKE_PHRASE.exec(heard)
   const isListening = Date.now() < listeningUntilMs
   const goal = wakePhrase ? heard.slice(wakePhrase.index + wakePhrase[0].length).trim() : heard
 
   logAgent(`[heard] ${heard}`)
+
+  // Over its own voice the microphone mostly hears the agent, so only the wake phrase counts as the user.
+  if (isHeardWhileSpeaking && !wakePhrase) {
+    return
+  }
+
+  if (wakePhrase) {
+    stopSpeaking()
+  }
 
   // Without the wake phrase, short fragments are far more often noise than a request.
   if (!wakePhrase && (!isListening || heard.split(/\s+/u).length < FOLLOW_UP_MINIMUM_WORDS)) {
@@ -660,10 +686,6 @@ const transcribe = async (path: string): Promise<string> => {
 
 // Only the newest speech matters: a backlog would answer things said long ago.
 const hear = async (path: string): Promise<void> => {
-  if (speakers > 0) {
-    return
-  }
-
   if (isTranscribing) {
     heardWhileBusy = path
     return
@@ -671,6 +693,7 @@ const hear = async (path: string): Promise<void> => {
 
   isTranscribing = true
 
+  const isHeardWhileSpeaking = speakers > 0
   const heard = await transcribe(path).catch((error: unknown) => {
     console.error(error)
 
@@ -680,7 +703,7 @@ const hear = async (path: string): Promise<void> => {
   isTranscribing = false
 
   if (heard) {
-    void actOnSpeech(heard).catch(console.error)
+    void actOnSpeech(heard, isHeardWhileSpeaking).catch(console.error)
   }
 
   const next = heardWhileBusy
@@ -964,6 +987,7 @@ for await (const chunk of Bun.stdin.stream()) {
       if (tracks) {
         applyTracks(tracks)
       } else if (event === 'hotkey') {
+        stopSpeaking()
         void startListening()
       } else if (path) {
         void hear(path)
