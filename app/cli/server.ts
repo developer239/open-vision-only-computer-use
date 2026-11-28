@@ -1,7 +1,7 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type {
   Action,
   Command,
@@ -23,8 +23,12 @@ const REPOSITORY = join(import.meta.dir, '../..')
 const AGENT = (process.env.FAMILIAR_AGENT ?? 'claude').split(' ')
 const MODEL = process.env.FAMILIAR_MODEL ?? 'claude-haiku-5-5'
 const EFFORT = process.env.FAMILIAR_EFFORT ?? 'medium'
+// FAMILIAR_NOTES names a file of standing notes for the agent. A named file that cannot be read stops the server instead of starting without its notes.
+const NOTES = process.env.FAMILIAR_NOTES
+  ? `\n\nNotes from the user, to follow when they apply:\n\n${readFileSync(resolve(REPOSITORY, process.env.FAMILIAR_NOTES), 'utf8')}`
+  : ''
 // A reflex waking on every tick must not turn into a cloud call on every tick.
-const AGENT_PROMPT = `Familiar is already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.`
+const AGENT_PROMPT = `Familiar is already started.\n\n${HELP}\n\nShow your answer to the user with say as well as replying.${NOTES}`
 const WAKE_COOLDOWN_MS = Number(process.env.FAMILIAR_WAKE_COOLDOWN_MS ?? 30_000)
 const MAGENTA: IColor = { r: 255, g: 0, b: 255, a: 255 }
 const WHITE: IColor = { r: 255, g: 255, b: 255, a: 255 }
