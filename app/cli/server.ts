@@ -50,7 +50,6 @@ const LISTENING_MS = 10_000
 // Speech recognition writes this many ways, and people drop the greeting.
 const WAKE_PHRASE = /^\W*(?:(?:hey|hi|okay|ok)\W+)?famil\w*\W*|\b(?:hey|hi|okay|ok)\W+famil\w*\W*/iu
 const VOICE_MESSAGE = 'voice'
-const FOLLOW_UP_MS = 60_000
 const FOLLOW_UP_MINIMUM_WORDS = 3
 // Names that speech recognition would otherwise spell as whatever they sound like.
 const HEARING_HINT = process.env.FAMILIAR_HEARING_HINT ?? 'Hey Familiar.'
@@ -638,11 +637,6 @@ const actOnSpeech = async (heard: string): Promise<void> => {
   if (!didSpeakThisTurn) {
     speak(reply)
   }
-
-  await speech
-
-  // The user can carry on talking without saying the wake phrase again.
-  await startListening(FOLLOW_UP_MS)
 }
 
 const transcribe = async (path: string): Promise<string> => {
