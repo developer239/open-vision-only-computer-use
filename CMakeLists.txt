@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.28)
 project(familiar LANGUAGES C CXX)
 
 if(APPLE)
-    enable_language(OBJCXX)
+    # OBJC is for ggml's Metal backend, which whisper-cli runs on.
+    enable_language(OBJC OBJCXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -30,7 +31,27 @@ FetchContent_Declare(robot
     GIT_REPOSITORY https://github.com/developer239/robot-cpp
     GIT_TAG 7d371688dac7b292526bad994e7d8861c83bb96b
 )
-FetchContent_MakeAvailable(SDL3 json robot)
+
+# whisper-cli is built here so the installer can ship speech to text. One static,
+# portable executable: no CPU-specific code, so a build made on a CI machine
+# runs on other CPUs, and no OpenMP, whose runtime is a separate library on both
+# platforms. Metal stays on macOS, its shader library embedded in the binary.
+# Its tests, examples and server are off by default for a subproject, and only
+# the targets whisper-cli needs are built.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(BUILD_SHARED_LIBS OFF)
+set(WHISPER_BUILD_EXAMPLES ON)
+set(GGML_NATIVE OFF)
+set(GGML_OPENMP OFF)
+set(GGML_METAL_EMBED_LIBRARY ON)
+
+FetchContent_Declare(whisper
+    GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp
+    GIT_TAG v1.9.6
+    GIT_SHALLOW TRUE
+    EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(SDL3 json robot whisper)
 
 add_executable(familiar-engine
     app/engine/src/main.cpp
@@ -57,4 +78,10 @@ target_compile_options(familiar-engine PRIVATE
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
 target_link_libraries(familiar-engine PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
+
+# Next to familiar-engine, where the CLI and the installer look for it. The
+# directory is the engine's default one, which multi-config generators also
+# extend with the configuration name.
+set_target_properties(whisper-cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_dependencies(familiar-engine whisper-cli)
 
