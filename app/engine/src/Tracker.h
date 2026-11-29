@@ -11,7 +11,7 @@
 #include "Latest.h"
 #include "Protocol.h"
 
-namespace familiar {
+namespace computer_use {
 
 // Keeps marks on what they were put on, by looking for each mark's picture near
 // where it last was. Something that has not moved costs a single comparison, and
@@ -55,4 +55,4 @@ class Tracker final {
   std::jthread thread_;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

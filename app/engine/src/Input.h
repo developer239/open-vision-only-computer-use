@@ -10,7 +10,7 @@
 
 #include "robot/Robot.h"
 
-namespace familiar {
+namespace computer_use {
 
 // Where the actions of a script go. Actions run in order and are never dropped,
 // because a lost key release would leave a key held down.
@@ -61,4 +61,4 @@ class NoInput final : public Input {
   ) override;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

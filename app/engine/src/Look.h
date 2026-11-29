@@ -8,7 +8,7 @@
 #include "Frame.h"
 #include "Protocol.h"
 
-namespace familiar {
+namespace computer_use {
 
 // Saves part of a frame as a PNG with the given items drawn on it, so an agent
 // sees what the user sees and can check that a mark sits where it should. The
@@ -24,4 +24,4 @@ std::expected<ReadResult, std::string> readRegions(
     const std::map<std::string, DesktopRect>& regions
 );
 
-}  // namespace familiar
+}  // namespace computer_use

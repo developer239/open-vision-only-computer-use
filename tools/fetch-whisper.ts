@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-// Beside the programs, where Familiar looks for its speech model.
+// Beside the programs, where Vision looks for its speech model.
 const MODEL_DIRECTORY = 'build/models'
 const name = process.argv[2] ?? 'ggml-base.en'
 

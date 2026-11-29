@@ -7,7 +7,7 @@
 #include <stop_token>
 #include <utility>
 
-namespace familiar {
+namespace computer_use {
 
 // Connects two stages where every value matters, unlike Latest.
 template <typename TValue>
@@ -41,4 +41,4 @@ class Queue final {
   std::deque<TValue> values_;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

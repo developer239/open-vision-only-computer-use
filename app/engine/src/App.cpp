@@ -19,7 +19,7 @@
 
 #include <SDL3/SDL.h>
 
-namespace familiar {
+namespace computer_use {
 
 #ifdef _WIN32
 std::vector<std::string> requestPermissions() { return {}; }
@@ -28,12 +28,12 @@ std::vector<std::string> requestPermissions() { return {}; }
 namespace {
 
 #ifdef _WIN32
-constexpr std::string_view kServerName = "familiar.exe";
+constexpr std::string_view kServerName = "computer-use.exe";
 // The longest path Windows allows, in UTF-16 units (Maximum Path Length
 // Limitation in the Win32 docs).
 constexpr DWORD kMaxPathLength = 32767;
 #else
-constexpr std::string_view kServerName = "familiar";
+constexpr std::string_view kServerName = "computer-use";
 #endif
 
 // Enough for an error and the first frames of its stack trace, while the box
@@ -101,7 +101,7 @@ std::expected<std::filesystem::path, std::string> logToFile() {
     );
   }
 
-  const auto directory = temporary / "familiar";
+  const auto directory = temporary / "computer-use";
   std::filesystem::create_directories(directory, error);
   if (error) {
     return std::unexpected(
@@ -135,19 +135,19 @@ std::expected<std::filesystem::path, std::string> logToFile() {
 void showStopped(const std::string& reason) {
   const auto isShown = SDL_ShowSimpleMessageBox(
       SDL_MESSAGEBOX_ERROR,
-      "Familiar stopped",
+      "Vision stopped",
       reason.c_str(),
       nullptr
   );
   if (!isShown) {
-    std::println(stderr, "Show why Familiar stopped: {}", SDL_GetError());
+    std::println(stderr, "Show why Vision stopped: {}", SDL_GetError());
   }
 }
 
 std::string logEnding(const std::filesystem::path& log) {
   std::ifstream file(log);
   if (!file) {
-    return std::format("Familiar could not read its log, {}", utf8(log));
+    return std::format("Vision could not read its log, {}", utf8(log));
   }
 
   std::deque<std::string> lines;
@@ -164,4 +164,4 @@ std::string logEnding(const std::filesystem::path& log) {
   return std::format("{}\nThe whole log is in {}", ending, utf8(log));
 }
 
-}  // namespace familiar
+}  // namespace computer_use

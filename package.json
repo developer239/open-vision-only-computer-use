@@ -1,12 +1,13 @@
 {
-  "name": "familiar",
+  "name": "open-vision-only-computer-use",
+  "productName": "Vision - Open Source Computer Use",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "packageManager": "bun@1.4.4",
   "scripts": {
-    "familiar": "bun app/cli/familiar.ts",
-    "build": "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && bun build --compile app/cli/familiar.ts --outfile build/familiar",
+    "computer-use": "bun app/cli/computer-use.ts",
+    "build": "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && bun build --compile app/cli/computer-use.ts --outfile build/computer-use",
     "test": "bun test tests",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",

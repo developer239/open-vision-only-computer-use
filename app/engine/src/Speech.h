@@ -14,7 +14,7 @@
 
 #include <SDL3/SDL.h>
 
-namespace familiar {
+namespace computer_use {
 
 // Finds stretches of speech by loudness relative to the room, so that nothing
 // has to run on silence.
@@ -84,4 +84,4 @@ class SpeechListener final {
   std::jthread thread_;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

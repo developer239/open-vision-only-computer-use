@@ -45,7 +45,7 @@ export const setAlwaysListening = (isOn: boolean): Promise<unknown> => {
 
 export const toggleAlwaysListening = (): Promise<unknown> => setAlwaysListening(!isAlwaysListening)
 
-// While the listen hotkey is held, Familiar stops talking and doing, and records the user.
+// While the listen hotkey is held, Vision stops talking and doing, and records the user.
 const startTalking = (): Promise<unknown> => {
   hold()
   stopSpeaking()
@@ -149,7 +149,7 @@ const actOnRequest = async (goal: string): Promise<void> => {
 const overhearSpeech = (heard: string, isOwnVoice: boolean): void => {
   logAgent(`[heard${isOwnVoice ? ' while speaking' : ''}] ${heard}`)
 
-  // Over its own voice the microphone mostly hears Familiar itself.
+  // Over its own voice the microphone mostly hears Vision itself.
   if (!isOwnVoice) {
     overhear(heard)
   }
@@ -225,7 +225,7 @@ export const hear = async (path: string): Promise<void> => {
   return transcribeAndOverhear(path, isOwnVoice)
 }
 
-// What the user said while holding the listen hotkey is for Familiar, however short.
+// What the user said while holding the listen hotkey is for Vision, however short.
 export const onRecorded = async (path: string | undefined): Promise<unknown> => {
   if (!path) {
     return giveUpTalking('')
@@ -246,7 +246,7 @@ export const onRecorded = async (path: string | undefined): Promise<unknown> => 
   return heard ? actOnRequest(heard) : giveUpTalking('')
 }
 
-// Leaves nothing talking or transcribing behind when Familiar stops.
+// Leaves nothing talking or transcribing behind when Vision stops.
 export const stopVoice = (): void => {
   stopSpeaking()
 

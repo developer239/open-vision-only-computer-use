@@ -50,7 +50,7 @@ const STATUS_MESSAGE = 'status'
 const STATUS_CHECK_MS = 1000
 const STATUS_CHARACTERS = 110
 const REPEATS_TO_SEEM_STUCK = 3
-const SYSTEM_PROMPT = `${readPersonality()}\n\n# Your commands\n\nFamiliar is already started.\n\n${HELP}`
+const SYSTEM_PROMPT = `${readPersonality()}\n\n# Your commands\n\nVision is already started.\n\n${HELP}`
 
 const sessionId = crypto.randomUUID()
 const asks: ITurn[] = []
@@ -86,7 +86,7 @@ export const turnStats = (): object => ({
   isTurnActive: current !== undefined,
 })
 
-// The whole conversation stays readable with familiar log while the turn runs.
+// The whole conversation stays readable with computer-use log while the turn runs.
 export const logAgent = (text: string): void => {
   appendFileSync(AGENT_LOG, `${text}\n`)
 }
@@ -202,8 +202,8 @@ const runTurn = async (turn: ITurn): Promise<string> => {
       '--tools',
       [...SHELL_TOOLS, ...FILE_TOOLS].join(','),
       '--allowedTools',
-      [...SHELL_TOOLS.map((tool) => `${tool}(familiar *)`), ...FILE_TOOLS].join(' '),
-      // The agent needs Familiar's instructions and tools, not the settings or MCP servers of whoever runs it.
+      [...SHELL_TOOLS.map((tool) => `${tool}(computer-use *)`), ...FILE_TOOLS].join(' '),
+      // The agent needs Vision's instructions and tools, not the settings or MCP servers of whoever runs it.
       '--setting-sources',
       '',
       '--strict-mcp-config',
@@ -214,7 +214,7 @@ const runTurn = async (turn: ITurn): Promise<string> => {
     // The commands the agent runs carry its turn, so a turn that was cut off can no longer act or speak.
     {
       cwd: HOME,
-      env: { ...childEnvironment(), FAMILIAR_TURN: String(current?.id) },
+      env: { ...childEnvironment(), COMPUTER_USE_TURN: String(current?.id) },
       stdin: 'ignore',
       stdout: 'pipe',
       stderr: 'inherit',
@@ -313,7 +313,7 @@ export const ask = (goal: string): Promise<string> =>
     void pump()
   })
 
-// The user speaking to Familiar cuts off whatever it is doing, as a person would expect.
+// The user speaking to Vision cuts off whatever it is doing, as a person would expect.
 export const interrupt = (): void => {
   if (current && !current.isInterrupted) {
     current.isInterrupted = true

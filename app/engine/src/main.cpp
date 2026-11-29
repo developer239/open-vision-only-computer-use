@@ -29,7 +29,7 @@
 #include "Tray.h"
 #include "robot/Robot.h"
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -42,7 +42,7 @@ constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 
 constexpr std::string_view kUsage =
-    "Usage: familiar-engine [options] -- <command> [args...]\n"
+    "Usage: computer-use-engine [options] -- <command> [args...]\n"
     "  With no arguments at all, runs as the installed app.\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
     "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
@@ -418,7 +418,7 @@ int run(const Options& options) {
       },
       [&recorder](const bool isOn) -> std::expected<void, std::string> {
         const auto listener = recorder.load();
-        if (!listener) return std::unexpected("Familiar is not listening: start it with --listen");
+        if (!listener) return std::unexpected("Vision is not listening: start it with --listen");
 
         listener->record(isOn);
 
@@ -520,7 +520,7 @@ int runApp() {
   }
 
   // Granted permissions only take effect in a new process, so the user turns
-  // them on and opens Familiar again.
+  // them on and opens Vision again.
   if (const auto missing = requestPermissions(); !missing.empty()) {
     auto names = missing.front();
 
@@ -528,10 +528,10 @@ int runApp() {
 
     SDL_ShowSimpleMessageBox(
         SDL_MESSAGEBOX_INFORMATION,
-        "Familiar needs your permission",
+        "Vision needs your permission",
         std::format(
-            "Turn on Familiar in System Settings > Privacy & Security for: {}.\n\n"
-            "Then open Familiar again.",
+            "Turn on Vision in System Settings > Privacy & Security for: {}.\n\n"
+            "Then open Vision again.",
             names
         )
             .c_str(),
@@ -553,24 +553,24 @@ int runApp() {
 
 }  // namespace
 
-}  // namespace familiar
+}  // namespace computer_use
 
 int main(int argc, char* argv[]) {
   if (argc == 1) {
-    const auto exitCode = familiar::runApp();
+    const auto exitCode = computer_use::runApp();
     SDL_Quit();
 
     return exitCode;
   }
 
-  const auto options = familiar::parseOptions(std::span(argv, argc));
+  const auto options = computer_use::parseOptions(std::span(argv, argc));
 
   if (!options) {
-    std::println(stderr, "{}", familiar::kUsage);
+    std::println(stderr, "{}", computer_use::kUsage);
     return 2;
   }
 
-  const auto exitCode = familiar::run(*options);
+  const auto exitCode = computer_use::run(*options);
   SDL_Quit();
 
   return exitCode;

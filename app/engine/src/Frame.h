@@ -7,7 +7,7 @@
 
 #include "robot/VideoFrame.h"
 
-namespace familiar {
+namespace computer_use {
 
 // One image of the screen, captured or loaded from a file. The pixels are BGRA
 // and stay valid for as long as any copy of the frame exists.
@@ -25,4 +25,4 @@ std::expected<Frame, std::string> frameFromCapture(
 
 std::expected<Frame, std::string> loadFrame(const std::string& path);
 
-}  // namespace familiar
+}  // namespace computer_use

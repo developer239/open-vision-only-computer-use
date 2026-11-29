@@ -17,10 +17,10 @@ jobs:
           - os: macos-latest
             # No signing identity in CI: this build runs only after the user allows it in System Settings.
             package: bun run package --adhoc
-            installer: build/Familiar.dmg
+            installer: build/Vision.dmg
           - os: windows-latest
             package: bun run package
-            installer: build/Familiar-Setup.exe
+            installer: build/Vision-Setup.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -51,4 +51,4 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Familiar.dmg Familiar-Setup.exe --repo "$GITHUB_REPOSITORY" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Vision.dmg Vision-Setup.exe --repo "$GITHUB_REPOSITORY" --generate-notes

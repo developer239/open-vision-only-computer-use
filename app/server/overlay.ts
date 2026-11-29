@@ -8,7 +8,7 @@ export interface IMark extends IRegion {
 
 interface IMessage {
   text: string
-  // What the agent says, apart from what Familiar itself reports.
+  // What the agent says, apart from what Vision itself reports.
   isFromAgent: boolean
 }
 
@@ -154,7 +154,7 @@ export const write = (x: number, y: number, content: string): number => {
 
 export const erase = (id: number): boolean => written.delete(id)
 
-// Familiar's own messages, by key; an empty text removes one.
+// Vision's own messages, by key; an empty text removes one.
 export const setMessage = (key: string, content: string): void => {
   if (content) {
     messages.set(key, { text: content, isFromAgent: false })

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -68,7 +68,7 @@ std::expected<TrayPointer, std::string> createTray(Runtime& runtime) {
   if (!icon) return std::unexpected(icon.error());
 
   // SDL copies the icon, so it may go once the tray exists.
-  TrayPointer tray(SDL_CreateTray(icon->get(), "Familiar"));
+  TrayPointer tray(SDL_CreateTray(icon->get(), PRODUCT_NAME));
   if (!tray) return std::unexpected(sdlError("Create tray"));
 
   const auto menu = SDL_CreateTrayMenu(tray.get());
@@ -98,10 +98,10 @@ std::expected<TrayPointer, std::string> createTray(Runtime& runtime) {
           }
       ) &&
       SDL_InsertTrayEntryAt(menu, -1, nullptr, 0) &&
-      addEntry("Quit Familiar", [](void*, SDL_TrayEntry*) { requestQuit(); });
+      addEntry("Quit Vision", [](void*, SDL_TrayEntry*) { requestQuit(); });
   if (!isFilled) return std::unexpected(sdlError("Add tray menu entry"));
 
   return tray;
 }
 
-}  // namespace familiar
+}  // namespace computer_use

@@ -3,7 +3,7 @@
 #include <utility>
 #include <variant>
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -191,4 +191,4 @@ std::expected<void, std::string> Overlay::saveImage(
   return {};
 }
 
-}  // namespace familiar
+}  // namespace computer_use

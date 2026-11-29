@@ -1,6 +1,6 @@
-# Package and release Familiar
+# Package and release Vision
 
-How to build the installers, `build/Familiar.dmg` for macOS and `build/Familiar-Setup.exe` for Windows, on your machine or in CI. For everything else, start with the [README](../README.md).
+How to build the installers, `build/Vision.dmg` for macOS and `build/Vision-Setup.exe` for Windows, on your machine or in CI. For everything else, start with the [README](../README.md).
 
 ## Before you package
 
@@ -29,7 +29,7 @@ bun run package --adhoc
 
 An ad hoc build runs on the Mac that built it. On any other Mac, Gatekeeper blocks it until the user allows it in System Settings.
 
-Both write `build/Familiar.dmg`: `Familiar.app`, holding the engine, the `familiar` command, `whisper-cli` and the speech model, next to a link to Applications.
+Both write `build/Vision.dmg`: `Vision - Open Source Computer Use.app`, holding the engine, the `computer-use` command, `whisper-cli` and the speech model, next to a link to Applications.
 
 ## Windows
 
@@ -39,7 +39,7 @@ Put Inno Setup's `iscc` on `PATH`, then run:
 bun run package
 ```
 
-This writes `build/Familiar-Setup.exe`. The installer installs for the current user only and offers to start Familiar at sign-in. It refuses to install on a processor without AVX2, because whisper.cpp's CPU code is built for it.
+This writes `build/Vision-Setup.exe`. The installer installs for the current user only and offers to start Vision at sign-in. It refuses to install on a processor without AVX2, because whisper.cpp's CPU code is built for it.
 
 ## Release from CI
 

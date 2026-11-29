@@ -2,7 +2,7 @@
 
 #include "Overlay.h"
 
-namespace familiar {
+namespace computer_use {
 
 void configureOverlayWindow(SDL_Window* window) {
   const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(
@@ -23,4 +23,4 @@ void configureOverlayWindow(SDL_Window* window) {
   SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
 }
 
-}  // namespace familiar
+}  // namespace computer_use

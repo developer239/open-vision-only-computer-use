@@ -4,7 +4,7 @@
 
 #include <SDL3/SDL.h>
 
-namespace familiar {
+namespace computer_use {
 
 std::expected<Frame, std::string> loadFrame(const std::string& path) {
   const auto loaded = SDL_LoadBMP(path.c_str());
@@ -30,4 +30,4 @@ std::expected<Frame, std::string> loadFrame(const std::string& path) {
   };
 }
 
-}  // namespace familiar
+}  // namespace computer_use

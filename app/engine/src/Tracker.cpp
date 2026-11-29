@@ -5,7 +5,7 @@
 #include <cmath>
 #include <utility>
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -292,4 +292,4 @@ void Tracker::trackLoop(const std::stop_token& stop) {
   }
 }
 
-}  // namespace familiar
+}  // namespace computer_use

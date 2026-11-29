@@ -1,20 +1,20 @@
-; Windows installer for Familiar, built by tools/package.ts, which defines Version, Build and Model.
+; Windows installer for Vision, built by tools/package.ts, which defines Name, Version, Build and Model.
 
 [Setup]
-AppName=Familiar
+AppName={#Name}
 AppVersion={#Version}
 AppPublisher=Michal Jarnot
-DefaultDirName={autopf}\Familiar
-DefaultGroupName=Familiar
+DefaultDirName={autopf}\{#Name}
+DefaultGroupName={#Name}
 PrivilegesRequired=lowest
 ; x64 Windows only: whisper-cli is untested under ARM64 emulation.
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
 OutputDir={#Build}
-OutputBaseFilename=Familiar-Setup
+OutputBaseFilename=Vision-Setup
 Compression=lzma2
 SolidCompression=yes
-UninstallDisplayIcon={app}\familiar-engine.exe
+UninstallDisplayIcon={app}\computer-use-engine.exe
 MinVersion=10.0
 
 [Code]
@@ -27,22 +27,22 @@ begin
   // PF_AVX2_INSTRUCTIONS_AVAILABLE
   Result := IsProcessorFeaturePresent(40);
   if not Result then
-    MsgBox('Familiar needs a processor with AVX2, which this computer does not have.', mbError, MB_OK);
+    MsgBox('Vision needs a processor with AVX2, which this computer does not have.', mbError, MB_OK);
 end;
 
 [Files]
-Source: "{#Build}\familiar-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Build}\familiar.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Build}\computer-use-engine.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Build}\computer-use.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Build}\whisper-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Model}"; DestDir: "{app}\models"; Flags: ignoreversion
 
 [Tasks]
-Name: "startup"; Description: "Start Familiar when I sign in"; Flags: unchecked
+Name: "startup"; Description: "Start Vision when I sign in"; Flags: unchecked
 
 [Icons]
 ; No arguments starts the engine as the app, with listening and input on.
-Name: "{group}\Familiar"; Filename: "{app}\familiar-engine.exe"
-Name: "{userstartup}\Familiar"; Filename: "{app}\familiar-engine.exe"; Tasks: startup
+Name: "{group}\{#Name}"; Filename: "{app}\computer-use-engine.exe"
+Name: "{userstartup}\{#Name}"; Filename: "{app}\computer-use-engine.exe"; Tasks: startup
 
 [Run]
-Filename: "{app}\familiar-engine.exe"; Description: "Start Familiar"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\computer-use-engine.exe"; Description: "Start Vision"; Flags: nowait postinstall skipifsilent

@@ -2,7 +2,7 @@
 
 #include "Overlay.h"
 
-namespace familiar {
+namespace computer_use {
 
 void configureOverlayWindow(SDL_Window* window) {
   NSWindow* nsWindow = (__bridge NSWindow*)SDL_GetPointerProperty(
@@ -23,4 +23,4 @@ void configureOverlayWindow(SDL_Window* window) {
                                 NSWindowCollectionBehaviorIgnoresCycle;
 }
 
-}  // namespace familiar
+}  // namespace computer_use

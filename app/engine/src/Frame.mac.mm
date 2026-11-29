@@ -2,7 +2,7 @@
 
 #include "robot/mac/VideoFrame.h"
 
-namespace familiar {
+namespace computer_use {
 
 std::expected<Frame, std::string> frameFromCapture(
     const robot::VideoFrame& capture, const std::int64_t captureTimeNs
@@ -28,4 +28,4 @@ std::expected<Frame, std::string> frameFromCapture(
   };
 }
 
-}  // namespace familiar
+}  // namespace computer_use

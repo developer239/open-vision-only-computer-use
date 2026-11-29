@@ -13,7 +13,7 @@
 
 // The newline-delimited JSON spoken with the runtime process. Its TypeScript
 // counterpart is app/runtime/src/protocol.ts, and the two change together.
-namespace familiar {
+namespace computer_use {
 
 // A rectangle in global desktop points, across every monitor.
 struct DesktopRect {
@@ -147,4 +147,4 @@ struct ReadResult {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ReadResult, captureTimeNs, regions)
 
-}  // namespace familiar
+}  // namespace computer_use

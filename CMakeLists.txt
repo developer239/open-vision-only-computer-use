@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 # The oldest macOS the app runs on, which tools/package.ts also declares.
 set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "")
 
-project(familiar LANGUAGES C CXX)
+project(open-vision-only-computer-use LANGUAGES C CXX)
 
 if(APPLE)
     # OBJC is for ggml's Metal backend, which whisper-cli runs on.
@@ -43,7 +43,7 @@ FetchContent_Declare(robot
 
 # whisper-cli is built here so the installer can ship speech to text. One static
 # executable: not tuned to the machine that builds it, so a CI build runs on other
-# CPUs (x86 code still uses AVX2, which tools/familiar.iss checks for), no OpenMP, whose runtime is a separate library on both
+# CPUs (x86 code still uses AVX2, which tools/computer-use.iss checks for), no OpenMP, whose runtime is a separate library on both
 # platforms. Metal stays on macOS, its shader library embedded in the binary.
 # Its tests, examples and server are off by default for a subproject, and only
 # the targets whisper-cli needs are built.
@@ -62,7 +62,7 @@ FetchContent_Declare(whisper
 )
 FetchContent_MakeAvailable(SDL3 json robot whisper)
 
-add_executable(familiar-engine
+add_executable(computer-use-engine
     app/engine/src/main.cpp
     app/engine/src/App.cpp
     app/engine/src/Frame.cpp
@@ -76,26 +76,30 @@ add_executable(familiar-engine
 )
 
 if(APPLE)
-    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm app/engine/src/Permissions.mac.mm)
-    target_link_libraries(familiar-engine PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision" "-framework AVFoundation" "-framework ApplicationServices")
+    target_sources(computer-use-engine PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm app/engine/src/Permissions.mac.mm)
+    target_link_libraries(computer-use-engine PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision" "-framework AVFoundation" "-framework ApplicationServices")
 elseif(WIN32)
-    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp app/engine/src/Ocr.win.cpp)
+    target_sources(computer-use-engine PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp app/engine/src/Ocr.win.cpp)
 else()
-    message(FATAL_ERROR "Familiar supports macOS and Windows")
+    message(FATAL_ERROR "Vision supports macOS and Windows")
 endif()
 
-target_compile_options(familiar-engine PRIVATE
+target_compile_options(computer-use-engine PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
-target_link_libraries(familiar-engine PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
+# The name people see, kept once in package.json.
+file(READ package.json PACKAGE_JSON)
+string(JSON PRODUCT_NAME GET "${PACKAGE_JSON}" productName)
+target_compile_definitions(computer-use-engine PRIVATE PRODUCT_NAME="${PRODUCT_NAME}")
+target_link_libraries(computer-use-engine PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
 
-# A Windows app with no console window of its own; familiar start hands it log files instead.
-set_target_properties(familiar-engine PROPERTIES WIN32_EXECUTABLE TRUE)
+# A Windows app with no console window of its own; computer-use start hands it log files instead.
+set_target_properties(computer-use-engine PROPERTIES WIN32_EXECUTABLE TRUE)
 
-# Next to familiar-engine, where the CLI and the installer look for it. The
+# Next to computer-use-engine, where the CLI and the installer look for it. The
 # directory is the engine's default one, which multi-config generators also
 # extend with the configuration name.
 set_target_properties(whisper-cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-add_dependencies(familiar-engine whisper-cli)
+add_dependencies(computer-use-engine whisper-cli)
 

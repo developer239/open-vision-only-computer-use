@@ -11,7 +11,7 @@
 
 #include "Protocol.h"
 
-namespace familiar {
+namespace computer_use {
 
 // Destroys an SDL object with the function SDL has for it.
 template <auto destroy>
@@ -63,4 +63,4 @@ class Overlay final {
   std::vector<Target> targets_;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { productName } from '../../package.json'
 import DEFAULTS from '../defaults/config.toml' with { type: 'text' }
 import PERSONALITY from '../defaults/personality.md' with { type: 'text' }
 import { KEY } from './protocol'
@@ -28,25 +29,27 @@ export const BIN_DIRECTORY = IS_COMPILED ? dirname(process.execPath) : join(REPO
 // anywhere else, which in a checkout is build/.
 const RESOURCES = basename(dirname(BIN_DIRECTORY)) === 'Contents' ? join(BIN_DIRECTORY, '../Resources') : BIN_DIRECTORY
 // Runs this command line app again, with other arguments.
+// The name people see: the app, its installer, its menu and its settings folder.
+export const APP_NAME = productName
 export const SELF = IS_COMPILED ? [process.execPath] : [process.execPath, Bun.main]
-export const TEMP_DIRECTORY = join(tmpdir(), 'familiar')
+export const TEMP_DIRECTORY = join(tmpdir(), 'computer-use')
 // Names the agent turn that sent a command.
-export const TURN_HEADER = 'familiar-turn'
+export const TURN_HEADER = 'computer-use-turn'
 
 const userFolder = (): string => {
-  if (process.env.FAMILIAR_HOME) {
-    return resolve(process.env.FAMILIAR_HOME)
+  if (process.env.COMPUTER_USE_HOME) {
+    return resolve(process.env.COMPUTER_USE_HOME)
   }
 
   if (process.platform === 'win32') {
     if (!process.env.APPDATA) {
-      throw new Error('APPDATA is not set, so there is no folder for Familiar. Set FAMILIAR_HOME to one.')
+      throw new Error('APPDATA is not set, so there is no folder for Vision. Set COMPUTER_USE_HOME to one.')
     }
 
-    return join(process.env.APPDATA, 'Familiar')
+    return join(process.env.APPDATA, APP_NAME)
   }
 
-  return join(homedir(), 'Library/Application Support/Familiar')
+  return join(homedir(), 'Library/Application Support', APP_NAME)
 }
 
 // The agent's working folder, where it keeps memory/<app>.md, and where config.toml lives.
@@ -160,7 +163,7 @@ export const configTemplate = (): string =>
 export const readPersonality = (): string =>
   config.agent.personality ? readFileSync(config.agent.personality, 'utf8') : PERSONALITY
 
-const PATH_MARKER = '<familiar-path>'
+const PATH_MARKER = '<computer-use-path>'
 
 // An app opened from the Finder gets a bare PATH, without where people install claude and the like, so a release
 // on macOS takes the PATH their login shell sets up.
@@ -170,7 +173,7 @@ const userPath = (key: string): string | undefined => {
   }
 
   if (!process.env.SHELL) {
-    throw new Error('SHELL is not set, so Familiar cannot find the programs installed for you')
+    throw new Error('SHELL is not set, so Vision cannot find the programs installed for you')
   }
 
   // Interactive as well, because zsh reads ~/.zshrc only then, and that is where Claude Code's install guide puts its
@@ -190,7 +193,7 @@ const userPath = (key: string): string | undefined => {
 
 let childEnv: Record<string, string | undefined> | undefined
 
-// For programs Familiar starts, which find its own first: the familiar command for the agent, and whatever a
+// For programs Vision starts, which find its own first: the computer-use command for the agent, and whatever a
 // release bundles.
 export const childEnvironment = (): Record<string, string | undefined> => {
   const key = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
@@ -198,7 +201,7 @@ export const childEnvironment = (): Record<string, string | undefined> => {
   // The resolved folder, as the agent runs elsewhere and a relative one would point somewhere else for it.
   childEnv ??= {
     ...process.env,
-    FAMILIAR_HOME: HOME,
+    COMPUTER_USE_HOME: HOME,
     [key]: [BIN_DIRECTORY, userPath(key)].filter(Boolean).join(delimiter),
   }
 

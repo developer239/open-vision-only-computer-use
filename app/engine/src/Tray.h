@@ -9,7 +9,7 @@
 #include "Overlay.h"
 #include "Runtime.h"
 
-namespace familiar {
+namespace computer_use {
 
 using TrayPointer = std::unique_ptr<SDL_Tray, SdlDeleter<SDL_DestroyTray>>;
 
@@ -18,4 +18,4 @@ using TrayPointer = std::unique_ptr<SDL_Tray, SdlDeleter<SDL_DestroyTray>>;
 // must outlive neither the runtime nor the main thread that created it.
 std::expected<TrayPointer, std::string> createTray(Runtime& runtime);
 
-}  // namespace familiar
+}  // namespace computer_use

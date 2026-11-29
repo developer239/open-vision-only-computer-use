@@ -5,7 +5,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Vision/Vision.h>
 
-namespace familiar {
+namespace computer_use {
 
 std::expected<std::vector<RecognizedLine>, std::string> recognizeText(
     const unsigned char* pixels, const int width, const int height,
@@ -68,4 +68,4 @@ std::expected<std::vector<RecognizedLine>, std::string> recognizeText(
   }
 }
 
-}  // namespace familiar
+}  // namespace computer_use

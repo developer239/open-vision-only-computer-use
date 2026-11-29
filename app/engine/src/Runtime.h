@@ -17,7 +17,7 @@
 #include "Queue.h"
 #include "Tracker.h"
 
-namespace familiar {
+namespace computer_use {
 
 // Turns screen capture on, returning once a new frame is in, or off.
 using SetCapture = std::function<std::expected<void, std::string>(bool isOn)>;
@@ -94,4 +94,4 @@ Uint32 drawListEvent();
 // Ends the main loop, and with it the engine.
 void requestQuit();
 
-}  // namespace familiar
+}  // namespace computer_use

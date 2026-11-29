@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace familiar {
+namespace computer_use {
 
 // One line of text, with its box in pixels of the image it was read from.
 struct RecognizedLine {
@@ -20,4 +20,4 @@ std::expected<std::vector<RecognizedLine>, std::string> recognizeText(
     const unsigned char* pixels, int width, int height, int bytesPerRow
 );
 
-}  // namespace familiar
+}  // namespace computer_use

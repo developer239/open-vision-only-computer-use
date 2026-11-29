@@ -10,7 +10,7 @@
 #include <fstream>
 #include <utility>
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -242,7 +242,7 @@ std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::from
             hold->press(true);
             isHeld = true;
 
-            // A user speaks once they see Familiar listening, not before.
+            // A user speaks once they see Vision listening, not before.
             while (!raw->isRecording_ && !stop.stop_requested()) {
               std::this_thread::sleep_for(kFrameDuration);
             }
@@ -309,7 +309,7 @@ void SpeechListener::hear(
 }
 
 void SpeechListener::report(const std::span<const std::int16_t> samples, const bool isRecorded) {
-  const auto directory = std::filesystem::temp_directory_path() / "familiar";
+  const auto directory = std::filesystem::temp_directory_path() / "computer-use";
 
   std::filesystem::create_directories(directory);
 
@@ -319,4 +319,4 @@ void SpeechListener::report(const std::span<const std::int16_t> samples, const b
   onSpeech_(path.string(), isRecorded);
 }
 
-}  // namespace familiar
+}  // namespace computer_use

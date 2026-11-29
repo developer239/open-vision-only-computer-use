@@ -3,9 +3,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <ApplicationServices/ApplicationServices.h>
 
-namespace familiar {
+namespace computer_use {
 
-// Each request puts Familiar in its list under Privacy & Security and, the
+// Each request puts Vision in its list under Privacy & Security and, the
 // first time, shows macOS's own prompt, so the user never has to add it by hand.
 std::vector<std::string> requestPermissions() {
   std::vector<std::string> missing;
@@ -37,4 +37,4 @@ std::vector<std::string> requestPermissions() {
   return missing;
 }
 
-}  // namespace familiar
+}  // namespace computer_use

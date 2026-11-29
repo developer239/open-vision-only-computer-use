@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -116,4 +116,4 @@ std::expected<void, std::string> NoInput::perform(
   return std::unexpected("The script sent an action, which needs --allow-input");
 }
 
-}  // namespace familiar
+}  // namespace computer_use

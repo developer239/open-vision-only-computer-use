@@ -12,7 +12,7 @@
 #include "Ocr.h"
 #include "Overlay.h"
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -285,4 +285,4 @@ std::expected<ReadResult, std::string> readRegions(
   return result;
 }
 
-}  // namespace familiar
+}  // namespace computer_use

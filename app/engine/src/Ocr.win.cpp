@@ -12,7 +12,7 @@
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Storage.Streams.h>
 
-namespace familiar {
+namespace computer_use {
 
 namespace imaging = winrt::Windows::Graphics::Imaging;
 
@@ -91,4 +91,4 @@ std::expected<std::vector<RecognizedLine>, std::string> recognizeText(
   }
 }
 
-}  // namespace familiar
+}  // namespace computer_use

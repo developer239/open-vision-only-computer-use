@@ -191,7 +191,7 @@ const COMMANDS: Record<string, (args: Args) => Promise<unknown>> = {
     }),
 }
 
-// Opens the Familiar folder, with a config.toml to edit in it.
+// Opens the Vision folder, with a config.toml to edit in it.
 const openSettings = (): void => {
   if (!existsSync(USER_CONFIG)) {
     writeFileSync(USER_CONFIG, configTemplate())
@@ -206,7 +206,7 @@ const stopEverything = (): void => {
   stopVoice()
 }
 
-// Every turn runs Claude Code, so Familiar refuses to start without it, instead of failing at the first request.
+// Every turn runs Claude Code, so Vision refuses to start without it, instead of failing at the first request.
 // claude auth status exits with 1 when nobody is signed in (https://code.claude.com/docs/en/cli-reference).
 const checkAgent = (): void => {
   const [program] = config.agent.command
@@ -222,13 +222,13 @@ const checkAgent = (): void => {
     })
   } catch {
     console.error(
-      `Familiar needs Claude Code, and cannot find '${program}'. Install it from https://code.claude.com/docs/en/setup, then open Familiar again.`
+      `Vision needs Claude Code, and cannot find '${program}'. Install it from https://code.claude.com/docs/en/setup, then open Vision again.`
     )
     process.exit(2)
   }
 
   if (status.exitCode !== 0) {
-    console.error(`Claude Code is not signed in. Run '${program} auth login' in a terminal, then open Familiar again.`)
+    console.error(`Claude Code is not signed in. Run '${program} auth login' in a terminal, then open Vision again.`)
     process.exit(2)
   }
 }

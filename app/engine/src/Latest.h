@@ -4,7 +4,7 @@
 #include <optional>
 #include <utility>
 
-namespace familiar {
+namespace computer_use {
 
 // Hands values from one thread to another, keeping only the newest, so a slow
 // consumer can never build up a backlog or stall the producer.
@@ -35,4 +35,4 @@ class Latest final {
   std::optional<TValue> value_;
 };
 
-}  // namespace familiar
+}  // namespace computer_use

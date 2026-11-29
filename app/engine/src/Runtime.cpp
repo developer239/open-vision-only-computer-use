@@ -14,7 +14,7 @@
 
 #include "Look.h"
 
-namespace familiar {
+namespace computer_use {
 
 namespace {
 
@@ -319,4 +319,4 @@ nlohmann::json Runtime::observe(const Observation& observation) {
   }
 }
 
-}  // namespace familiar
+}  // namespace computer_use

@@ -1,16 +1,16 @@
 import { appendFileSync } from 'node:fs'
 
-// Familiar checks that the agent is signed in before it starts.
+// Vision checks that the agent is signed in before it starts.
 if (process.argv.slice(2).join(' ') === 'auth status') {
   process.exit(0)
 }
 
 const TURN_MS = Number(process.env.FAKE_AGENT_TURN_MS ?? 300)
 const REPEATED_COMMANDS = Number(process.env.FAKE_AGENT_REPEATS ?? 0)
-// Texts to show with familiar say, separated by |, each returning before the next.
+// Texts to show with computer-use say, separated by |, each returning before the next.
 const SAYS = (process.env.FAKE_AGENT_SAYS ?? '').split('|').filter(Boolean)
 const startedMs = Date.now()
-const toolUse = { type: 'tool_use', name: 'Bash', input: { command: 'familiar look' } }
+const toolUse = { type: 'tool_use', name: 'Bash', input: { command: 'computer-use look' } }
 const said: { text: string; returnedMs: number }[] = []
 
 console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'fake thought' }] } }))

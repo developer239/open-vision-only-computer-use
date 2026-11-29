@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type IReadResult, KEY } from '../../app/shared/protocol'
 
-const CLI = join(import.meta.dir, '../../app/cli/familiar.ts')
+const CLI = join(import.meta.dir, '../../app/cli/computer-use.ts')
 const FIXTURES = join(import.meta.dir, '../fixtures')
 const FRAME = join(FIXTURES, 'ets2-night.bmp')
 const TEXT_FRAME = join(FIXTURES, 'text.bmp')
@@ -30,7 +30,7 @@ const WAV_HEADER_BYTES = 44
 const WAV_BYTES_PER_SECOND = 32_000
 // Long enough for the speech detector to end one utterance before the next starts.
 const SILENCE_SECONDS = 2
-// Every test runs Familiar on its own port and folder, silent unless a test gives it a voice, with the fake agent,
+// Every test runs Vision on its own port and folder, silent unless a test gives it a voice, with the fake agent,
 // as CI has no Claude Code.
 const FAKE_AGENT = [process.execPath, 'run', join(FIXTURES, 'fake-agent.ts')]
 const BASE_CONFIG = { server: { port: 47712 }, speaking: { enabled: false }, agent: { command: FAKE_AGENT } }
@@ -58,7 +58,7 @@ interface IResult {
   stderr: string
 }
 
-const familiar = async (...args: string[]): Promise<IResult> => {
+const computerUse = async (...args: string[]): Promise<IResult> => {
   const child = Bun.spawn([process.execPath, CLI, ...args], { env, stderr: 'pipe' })
   const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
 
@@ -78,15 +78,15 @@ const configure = async (sections: Record<string, Record<string, unknown>>): Pro
         .join('\n')}`
   )
 
-  await writeFile(join(env.FAMILIAR_HOME ?? '', 'config.toml'), toml.join('\n\n'))
+  await writeFile(join(env.COMPUTER_USE_HOME ?? '', 'config.toml'), toml.join('\n\n'))
 }
 
 const startOnSavedFrame = async (frame = FRAME): Promise<{ actionsPath: string; overlayPath: string }> => {
-  const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+  const directory = await mkdtemp(join(tmpdir(), 'computer-use-'))
   const actionsPath = join(directory, 'actions.jsonl')
   const overlayPath = join(directory, 'overlay.bmp')
 
-  await familiar('start', '--overlay-out', overlayPath, '--frame-in', frame, '--actions-out', actionsPath)
+  await computerUse('start', '--overlay-out', overlayPath, '--frame-in', frame, '--actions-out', actionsPath)
 
   return { actionsPath, overlayPath }
 }
@@ -137,7 +137,7 @@ const waitForMark = async (
   isWanted: (mark: IMarkState) => boolean,
   startedMs = Date.now()
 ): Promise<IMarkState> => {
-  const { stdout } = await familiar('status')
+  const { stdout } = await computerUse('status')
   const mark = (JSON.parse(stdout) as { marks?: IMarkState[] }).marks?.find((candidate) => candidate.id === id)
 
   if (mark && isWanted(mark)) {
@@ -154,7 +154,7 @@ const waitForMark = async (
 }
 
 const useFakeAgent = async (): Promise<string> => {
-  const agentLog = join(await mkdtemp(join(tmpdir(), 'familiar-')), AGENT_LOG_NAME)
+  const agentLog = join(await mkdtemp(join(tmpdir(), 'computer-use-')), AGENT_LOG_NAME)
 
   env = { ...env, FAKE_AGENT_LOG: agentLog, FAKE_AGENT_CLI: CLI }
   await configure({
@@ -165,7 +165,7 @@ const useFakeAgent = async (): Promise<string> => {
 }
 
 const useFakeWhisper = async (text: string): Promise<void> => {
-  env = { ...env, FAKE_WHISPER_TEXT: text, FAKE_WHISPER_COUNTER: join(env.FAMILIAR_HOME ?? '', 'whisper-calls') }
+  env = { ...env, FAKE_WHISPER_TEXT: text, FAKE_WHISPER_COUNTER: join(env.COMPUTER_USE_HOME ?? '', 'whisper-calls') }
   await configure({ hearing: { command: [process.execPath, 'run', join(FIXTURES, 'fake-whisper.ts')] } })
 }
 
@@ -174,12 +174,12 @@ const useFakeWhisper = async (text: string): Promise<void> => {
 const startHearing = async (audio = SPEECH, holdFromMs?: number): Promise<void> => {
   const hold = holdFromMs === undefined ? [] : ['--hold-key', String(KEY.SPACE), '--hold-from', String(holdFromMs)]
 
-  await familiar(
+  await computerUse(
     'start',
     '--frame-in',
     TEXT_FRAME,
     '--overlay-out',
-    join(env.FAMILIAR_HOME ?? '', 'o.bmp'),
+    join(env.COMPUTER_USE_HOME ?? '', 'o.bmp'),
     '--audio-in',
     audio,
     ...hold
@@ -193,7 +193,7 @@ const speechTwice = async (): Promise<{ path: string; secondFromMs: number }> =>
   const silence = Buffer.alloc(WAV_BYTES_PER_SECOND * SILENCE_SECONDS)
   const samples = Buffer.concat([speech.subarray(dataAt), silence, speech.subarray(dataAt), silence])
   const header = Buffer.alloc(WAV_HEADER_BYTES)
-  const path = join(env.FAMILIAR_HOME ?? '', 'twice.wav')
+  const path = join(env.COMPUTER_USE_HOME ?? '', 'twice.wav')
 
   // RIFF and the format chunk, then a data chunk of the new length.
   speech.copy(header, 0, 0, WAV_HEADER_BYTES - 8)
@@ -230,7 +230,7 @@ const waitForTurns = async (agentLog: string, count: number, startedMs = Date.no
 }
 
 const waitForCapture = async (isOn: boolean, startedMs = Date.now()): Promise<void> => {
-  const { stdout } = await familiar('status')
+  const { stdout } = await computerUse('status')
 
   if ((JSON.parse(stdout) as { isCapturing: boolean }).isCapturing === isOn) {
     return
@@ -245,7 +245,7 @@ const waitForCapture = async (isOn: boolean, startedMs = Date.now()): Promise<vo
 }
 
 const readMessages = async (): Promise<string[]> => {
-  const { stdout } = await familiar('status')
+  const { stdout } = await computerUse('status')
 
   return (JSON.parse(stdout) as { messages: string[] }).messages
 }
@@ -277,7 +277,7 @@ const waitForMessageToGo = async (message: string, startedMs = Date.now()): Prom
 }
 
 const waitForMonitor = async (name: string, startedMs = Date.now()): Promise<void> => {
-  const { stdout } = await familiar('status')
+  const { stdout } = await computerUse('status')
   const { monitors } = JSON.parse(stdout) as { monitors: Record<string, { text: string }> }
 
   if (monitors[name]?.text) {
@@ -292,15 +292,15 @@ const waitForMonitor = async (name: string, startedMs = Date.now()): Promise<voi
   await waitForMonitor(name, startedMs)
 }
 
-describe('[cli] Familiar', () => {
+describe('[cli] Vision', () => {
   beforeEach(async () => {
-    env = { ...process.env, FAMILIAR_HOME: await mkdtemp(join(tmpdir(), 'familiar-home-')) }
+    env = { ...process.env, COMPUTER_USE_HOME: await mkdtemp(join(tmpdir(), 'computer-use-home-')) }
     config = {}
     await configure(BASE_CONFIG)
   })
 
   afterEach(async () => {
-    await familiar('stop')
+    await computerUse('stop')
   })
 
   test('should save the whole screen at the size models accept', async () => {
@@ -308,7 +308,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('look')
+    const { stdout } = await computerUse('look')
 
     // Assert
     const result = JSON.parse(stdout) as Record<string, unknown>
@@ -329,7 +329,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('look', '--grid', '350', '250', '300', '150')
+    const { stdout } = await computerUse('look', '--grid', '350', '250', '300', '150')
 
     // Assert
     expect(JSON.parse(stdout)).toStrictEqual({
@@ -346,7 +346,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { exitCode, stderr } = await familiar('look', '5000', '0', '10', '10')
+    const { exitCode, stderr } = await computerUse('look', '5000', '0', '10', '10')
 
     // Assert
     expect(exitCode).toBe(1)
@@ -357,13 +357,13 @@ describe('[cli] Familiar', () => {
     // Arrange
     const { actionsPath } = await startOnSavedFrame()
 
-    const first = JSON.parse((await familiar('mark', '100', '200', '40', '20', 'first')).stdout) as { id: number }
-    const second = JSON.parse((await familiar('mark', '300', '400', '40', '20', 'second')).stdout) as { id: number }
+    const first = JSON.parse((await computerUse('mark', '100', '200', '40', '20', 'first')).stdout) as { id: number }
+    const second = JSON.parse((await computerUse('mark', '300', '400', '40', '20', 'second')).stdout) as { id: number }
 
     // Act
-    await familiar('click', String(first.id))
-    await familiar('click', String(second.id), 'right')
-    const { exitCode, stderr } = await familiar('click', String(first.id))
+    await computerUse('click', String(first.id))
+    await computerUse('click', String(second.id), 'right')
+    const { exitCode, stderr } = await computerUse('click', String(first.id))
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -386,7 +386,7 @@ describe('[cli] Familiar', () => {
     const { actionsPath } = await startOnSavedFrame()
 
     // Act
-    await familiar('press', 'ctrl+s')
+    await computerUse('press', 'ctrl+s')
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -407,7 +407,7 @@ describe('[cli] Familiar', () => {
     const { actionsPath } = await startOnSavedFrame()
 
     // Act
-    await familiar('press', 'down', '3')
+    await computerUse('press', 'down', '3')
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -430,8 +430,8 @@ describe('[cli] Familiar', () => {
     const { actionsPath } = await startOnSavedFrame()
 
     // Act
-    await familiar('press', 'end')
-    await familiar('press', 'pagedown')
+    await computerUse('press', 'end')
+    await computerUse('press', 'pagedown')
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -452,7 +452,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { exitCode, stderr } = await familiar('press', 'down', '0')
+    const { exitCode, stderr } = await computerUse('press', 'down', '0')
 
     // Assert
     expect(exitCode).toBe(1)
@@ -473,8 +473,8 @@ describe('[cli] Familiar', () => {
     }
 
     // Act
-    const { stdout } = await familiar('write', '100', '10', 'hello', 'michal')
-    await familiar('stop')
+    const { stdout } = await computerUse('write', '100', '10', 'hello', 'michal')
+    await computerUse('stop')
     await waitForOverlay(overlayPath)
 
     // Assert
@@ -487,8 +487,8 @@ describe('[cli] Familiar', () => {
     const { actionsPath } = await startOnSavedFrame()
 
     // Act
-    await familiar('tap', '100', '200', '40', '20', 'known', 'button')
-    await familiar('tap', '--right', '300', '400', '40', '20', 'other')
+    await computerUse('tap', '100', '200', '40', '20', 'known', 'button')
+    await computerUse('tap', '--right', '300', '400', '40', '20', 'other')
 
     // Assert
     const actions = (await readFile(actionsPath, 'utf8'))
@@ -508,7 +508,7 @@ describe('[cli] Familiar', () => {
     'should keep a mark on its object as it moves, report it lost, and find it again',
     async () => {
       // Arrange
-      const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+      const directory = await mkdtemp(join(tmpdir(), 'computer-use-'))
       const first = join(directory, 'first.bmp')
       const moved = join(directory, 'moved.bmp')
       const gone = join(directory, 'gone.bmp')
@@ -516,7 +516,7 @@ describe('[cli] Familiar', () => {
       await writeFile(first, makeFrame(OBJECT_AT))
       await writeFile(moved, makeFrame(OBJECT_MOVED_TO))
       await writeFile(gone, makeFrame())
-      await familiar(
+      await computerUse(
         'start',
         '--overlay-out',
         join(directory, 'o.bmp'),
@@ -528,7 +528,7 @@ describe('[cli] Familiar', () => {
         gone
       )
 
-      const { stdout } = await familiar(
+      const { stdout } = await computerUse(
         'mark',
         String(OBJECT_AT.x),
         String(OBJECT_AT.y),
@@ -541,7 +541,7 @@ describe('[cli] Familiar', () => {
       // Act
       const atNewPlace = await waitForMark(id, ({ x }) => x === OBJECT_MOVED_TO.x)
       const whenGone = await waitForMark(id, ({ isLost }) => isLost)
-      const refused = await familiar('click', String(id))
+      const refused = await computerUse('click', String(id))
       const whenBack = await waitForMark(id, ({ isLost, x }) => !isLost && x === OBJECT_AT.x)
 
       // Assert
@@ -559,8 +559,8 @@ describe('[cli] Familiar', () => {
     const { overlayPath } = await startOnSavedFrame()
 
     // Act
-    await familiar('mark', '100', '200', '40', '20', 'target')
-    await familiar('stop')
+    await computerUse('mark', '100', '200', '40', '20', 'target')
+    await computerUse('stop')
     await waitForOverlay(overlayPath)
 
     // Assert
@@ -578,13 +578,13 @@ describe('[cli] Familiar', () => {
 
   test('should report an action it is not allowed to perform and keep running', async () => {
     // Arrange
-    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const directory = await mkdtemp(join(tmpdir(), 'computer-use-'))
 
-    await familiar('start', '--overlay-out', join(directory, 'overlay.bmp'), '--frame-in', FRAME)
+    await computerUse('start', '--overlay-out', join(directory, 'overlay.bmp'), '--frame-in', FRAME)
 
     // Act
-    const { exitCode, stderr } = await familiar('press', 'enter')
-    const look = await familiar('look')
+    const { exitCode, stderr } = await computerUse('press', 'enter')
+    const look = await computerUse('look')
 
     // Assert
     expect(exitCode).toBe(1)
@@ -599,7 +599,7 @@ describe('[cli] Familiar', () => {
       await startOnSavedFrame(TEXT_FRAME)
 
       // Act
-      const { stdout } = await familiar('read', '50', '10', '300', '80')
+      const { stdout } = await computerUse('read', '50', '10', '300', '80')
 
       // Assert
       const { regions, captureTimeNs } = JSON.parse(stdout) as IReadResult
@@ -622,9 +622,9 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('reflex', 'start', 'tests/fixtures/reflex-wakes.ts')
+    const { stdout } = await computerUse('reflex', 'start', 'tests/fixtures/reflex-wakes.ts')
     const turns = await waitForTurns(agentLog, 2)
-    await familiar('reflex', 'stop', String((JSON.parse(stdout) as { id: number }).id))
+    await computerUse('reflex', 'stop', String((JSON.parse(stdout) as { id: number }).id))
 
     // Assert
     const [first, second] = turns
@@ -645,7 +645,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    await familiar('reflex', 'start', 'tests/fixtures/reflex-throws.ts')
+    await computerUse('reflex', 'start', 'tests/fixtures/reflex-throws.ts')
     const [turn] = await waitForTurns(agentLog, 1)
 
     // Assert
@@ -658,7 +658,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('ask', 'where do I go?')
+    const { stdout } = await computerUse('ask', 'where do I go?')
 
     // Assert
     expect(stdout.trim()).toBe('fake reply')
@@ -668,18 +668,18 @@ describe('[cli] Familiar', () => {
     // Arrange
     await startOnSavedFrame()
 
-    const { stdout } = await familiar('reflex', 'start', 'tests/fixtures/reflex-says.ts')
+    const { stdout } = await computerUse('reflex', 'start', 'tests/fixtures/reflex-says.ts')
     const { id } = JSON.parse(stdout) as { id: number }
 
     await waitForMessage('from the reflex')
 
     // Act
-    await familiar('say', 'first')
-    await familiar('say', 'second')
+    await computerUse('say', 'first')
+    await computerUse('say', 'second')
     const shown = await readMessages()
-    await familiar('say', '')
+    await computerUse('say', '')
     const afterClear = await readMessages()
-    await familiar('reflex', 'stop', String(id))
+    await computerUse('reflex', 'stop', String(id))
 
     // Assert
     expect(shown).toStrictEqual(['from the reflex', 'first', 'second'])
@@ -689,13 +689,13 @@ describe('[cli] Familiar', () => {
   test('should print a monitor with its place on every command until it is stopped', async () => {
     // Arrange
     await startOnSavedFrame(TEXT_FRAME)
-    await familiar('monitor', 'city', '50', '10', '300', '80')
+    await computerUse('monitor', 'city', '50', '10', '300', '80')
     await waitForMonitor('city')
 
     // Act
-    const { stdout } = await familiar('mark', '1', '2', '3', '4', 'anything')
-    await familiar('monitor', 'city', 'stop')
-    const stopped = await familiar('mark', '1', '2', '3', '4', 'anything')
+    const { stdout } = await computerUse('mark', '1', '2', '3', '4', 'anything')
+    await computerUse('monitor', 'city', 'stop')
+    const stopped = await computerUse('mark', '1', '2', '3', '4', 'anything')
 
     // Assert
     const { monitors } = JSON.parse(stdout) as { monitors: Record<string, { text: string; box: { x: number } }> }
@@ -713,8 +713,8 @@ describe('[cli] Familiar', () => {
     await waitForCapture(false)
 
     // Act
-    const { exitCode } = await familiar('look')
-    const { stdout } = await familiar('status')
+    const { exitCode } = await computerUse('look')
+    const { stdout } = await computerUse('status')
 
     // Assert
     expect(exitCode).toBe(0)
@@ -748,7 +748,7 @@ describe('[cli] Familiar', () => {
 
       // Act
       await startHearing()
-      await familiar('ask', 'are you there')
+      await computerUse('ask', 'are you there')
       const turns = await waitForTurns(agentLog, 1)
 
       // Assert
@@ -763,7 +763,7 @@ describe('[cli] Familiar', () => {
     async () => {
       // Arrange
       const agentLog = await useFakeAgent()
-      const voiceLog = join(env.FAMILIAR_HOME ?? '', 'voice.jsonl')
+      const voiceLog = join(env.COMPUTER_USE_HOME ?? '', 'voice.jsonl')
 
       env = { ...env, FAKE_AGENT_SAYS: 'first|second', FAKE_VOICE_LOG: voiceLog, FAKE_VOICE_MS: '700' }
       await useFakeWhisper('show me around')
@@ -829,8 +829,8 @@ describe('[cli] Familiar', () => {
       // Act
       await startHearing((await speechTwice()).path)
       const [turn] = await waitForTurns(agentLog, 1)
-      await familiar('listen', 'off')
-      const { stdout } = await familiar('status')
+      await computerUse('listen', 'off')
+      const { stdout } = await computerUse('status')
 
       // Assert
       expect(turn?.args[turn.args.indexOf('-p') + 1]).toBe(
@@ -850,7 +850,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const turn = familiar('ask', 'anything')
+    const turn = computerUse('ask', 'anything')
     await waitForMessage('Still working: fake thought')
     await turn
     await waitForMessageToGo('Still working: fake thought')
@@ -868,8 +868,8 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const turn = familiar('ask', 'anything')
-    await waitForMessage('May be stuck, repeating: > Bash familiar look')
+    const turn = computerUse('ask', 'anything')
+    await waitForMessage('May be stuck, repeating: > Bash computer-use look')
 
     // Assert
     expect((await turn).exitCode).toBe(0)
@@ -881,8 +881,8 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    await familiar('ask', 'anything')
-    const log = await Bun.file(join(tmpdir(), 'familiar', 'agent.log')).text()
+    await computerUse('ask', 'anything')
+    const log = await Bun.file(join(tmpdir(), 'computer-use', 'agent.log')).text()
 
     // Assert
     expect(log).toContain('anything')
@@ -892,7 +892,7 @@ describe('[cli] Familiar', () => {
 
   test('should replay a recording without the engine', async () => {
     // Arrange
-    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
+    const directory = await mkdtemp(join(tmpdir(), 'computer-use-'))
     const recording = join(directory, 'recording.jsonl')
 
     await writeFile(
@@ -901,7 +901,7 @@ describe('[cli] Familiar', () => {
     )
 
     // Act
-    const { stdout } = await familiar('replay', 'tests/fixtures/reflex-wakes.ts', recording)
+    const { stdout } = await computerUse('replay', 'tests/fixtures/reflex-wakes.ts', recording)
 
     // Assert
     expect(stdout.trim().split('\n')).toStrictEqual(['1 wake nothing good', '2 wake nothing good'])

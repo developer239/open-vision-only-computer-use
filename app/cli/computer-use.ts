@@ -6,7 +6,7 @@ import { type Action, type ILookResult, type IRegion, KEY } from '../shared/prot
 import { HELP } from './help'
 
 const PORT = config.server.port
-const ENGINE = join(BIN_DIRECTORY, process.platform === 'win32' ? 'familiar-engine.exe' : 'familiar-engine')
+const ENGINE = join(BIN_DIRECTORY, process.platform === 'win32' ? 'computer-use-engine.exe' : 'computer-use-engine')
 const LOG_PATH = join(DIRECTORY, 'engine.log')
 const START_TIMEOUT_MS = 15_000
 const STATE_POLL_MS = 100
@@ -19,8 +19,8 @@ const call = async (name: string, args: unknown = {}): Promise<unknown> => {
   const response = await fetch(`http://127.0.0.1:${PORT}/${name}`, {
     method: 'POST',
     body: JSON.stringify(args),
-    // Set for the agent's own commands, so Familiar knows which turn sent them.
-    headers: process.env.FAMILIAR_TURN ? { [TURN_HEADER]: process.env.FAMILIAR_TURN } : {},
+    // Set for the agent's own commands, so Vision knows which turn sent them.
+    headers: process.env.COMPUTER_USE_TURN ? { [TURN_HEADER]: process.env.COMPUTER_USE_TURN } : {},
     timeout: false,
   })
   const result = (await response.json()) as { error?: string }
@@ -58,7 +58,7 @@ const waitUntilRunning = async (engine: Bun.Subprocess, deadline: number): Promi
 
 const start = async (engineOptions: string[]): Promise<void> => {
   if (await isRunning()) {
-    throw new Error('Familiar is already running')
+    throw new Error('Vision is already running')
   }
 
   mkdirSync(DIRECTORY, { recursive: true })
@@ -292,7 +292,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   press: ([name, repeat]) => press(name, repeat),
   ask: (args) => ask(args.join(' ')),
   listen,
-  // Started by Familiar itself: the engine's child process, and each reflex.
+  // Started by Vision itself: the engine's child process, and each reflex.
   serve: () => import('../server/server'),
   reflex_run: async (args) => (await import('../reflex/runner')).runReflex(args),
 }
