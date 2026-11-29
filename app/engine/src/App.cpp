@@ -21,6 +21,10 @@
 
 namespace familiar {
 
+#ifdef _WIN32
+std::vector<std::string> requestPermissions() { return {}; }
+#endif
+
 namespace {
 
 #ifdef _WIN32

@@ -76,8 +76,8 @@ add_executable(familiar-engine
 )
 
 if(APPLE)
-    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm)
-    target_link_libraries(familiar-engine PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision")
+    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm app/engine/src/Permissions.mac.mm)
+    target_link_libraries(familiar-engine PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision" "-framework AVFoundation" "-framework ApplicationServices")
 elseif(WIN32)
     target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp app/engine/src/Ocr.win.cpp)
 else()

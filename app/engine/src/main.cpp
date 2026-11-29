@@ -442,6 +442,28 @@ int runApp() {
     return 1;
   }
 
+  // Granted permissions only take effect in a new process, so the user turns
+  // them on and opens Familiar again.
+  if (const auto missing = requestPermissions(); !missing.empty()) {
+    auto names = missing.front();
+
+    for (const auto& name : std::span(missing).subspan(1)) names += ", " + name;
+
+    SDL_ShowSimpleMessageBox(
+        SDL_MESSAGEBOX_INFORMATION,
+        "Familiar needs your permission",
+        std::format(
+            "Turn on Familiar in System Settings > Privacy & Security for: {}.\n\n"
+            "Then open Familiar again.",
+            names
+        )
+            .c_str(),
+        nullptr
+    );
+
+    return 0;
+  }
+
   const auto exitCode = run({
       .allowsInput = true,
       .listens = true,
