@@ -14,6 +14,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(FetchContent)
 
+# The C runtime is linked in, so Windows needs no Visual C++ redistributable. The
+# policy makes subprojects that declare an older CMake honour it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 set(SDL_SHARED OFF)
 set(SDL_STATIC ON)
 set(SDL_TEST_LIBRARY OFF)
@@ -80,6 +85,9 @@ target_compile_options(familiar-engine PRIVATE
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
 target_link_libraries(familiar-engine PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
+
+# A Windows app with no console window of its own; familiar start hands it log files instead.
+set_target_properties(familiar-engine PROPERTIES WIN32_EXECUTABLE TRUE)
 
 # Next to familiar-engine, where the CLI and the installer look for it. The
 # directory is the engine's default one, which multi-config generators also

@@ -57,7 +57,7 @@ const userFolder = (): string => {
 
 // The agent's working folder, where it keeps memory/<app>.md, and where config.toml lives.
 export const HOME = userFolder()
-const USER_CONFIG = join(HOME, 'config.toml')
+export const USER_CONFIG = join(HOME, 'config.toml')
 
 const typeOf = (value: unknown): string => (Array.isArray(value) ? 'array' : typeof value)
 
@@ -155,6 +155,13 @@ export const config = ((): IConfig => {
     process.exit(2)
   }
 })()
+
+// A starting config.toml: every setting, commented out, ready to be changed.
+export const configTemplate = (): string =>
+  (DEFAULTS as string)
+    .split('\n')
+    .map((line) => (line && !line.startsWith('#') ? `# ${line}` : line))
+    .join('\n')
 
 export const readPersonality = (): string =>
   config.agent.personality ? readFileSync(config.agent.personality, 'utf8') : PERSONALITY

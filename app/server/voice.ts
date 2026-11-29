@@ -225,6 +225,14 @@ export const hear = (path: string): Promise<void> => {
   return transcribeAndAct(path, isOwnVoice)
 }
 
+export const onMenu = (item: 'listen' | 'always-listening'): void => {
+  if (item === 'listen') {
+    void listenForRequest()
+  } else {
+    void setAlwaysListening(!isAlwaysListening)
+  }
+}
+
 export const onHotkey = (key: number): void => {
   if (key === LISTEN_KEY) {
     void listenForRequest()

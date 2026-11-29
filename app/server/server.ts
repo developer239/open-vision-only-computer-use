@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { HOME, TEMP_DIRECTORY, config } from '../shared/config'
+import { HOME, TEMP_DIRECTORY, USER_CONFIG, config, configTemplate } from '../shared/config'
 import type { Action, ILookResult, IReadResult, IRegion } from '../shared/protocol'
 import { AGENT_LOG, ask, currentTurnKind, noteSaid, startAgentStatus, stopAgent, turnStats, wake } from './agent'
 import { receive } from './engine'
@@ -31,7 +31,7 @@ import {
   setMonitor,
   stopCaptureWhenIdle,
 } from './screen'
-import { alwaysListening, hear, onHotkey, setAlwaysListening, speak, speechGeneration } from './voice'
+import { alwaysListening, hear, onHotkey, onMenu, setAlwaysListening, speak, speechGeneration } from './voice'
 
 type Args = Record<string, unknown>
 
@@ -171,6 +171,15 @@ const COMMANDS: Record<string, (args: Args) => Promise<unknown>> = {
     }),
 }
 
+// Opens the Familiar folder, with a config.toml to edit in it.
+const openSettings = (): void => {
+  if (!existsSync(USER_CONFIG)) {
+    writeFileSync(USER_CONFIG, configTemplate())
+  }
+
+  Bun.spawn([process.platform === 'win32' ? 'explorer' : 'open', HOME], { stdio: ['ignore', 'ignore', 'inherit'] })
+}
+
 const stopEverything = (): void => {
   stopReflexes()
   stopAgent()
@@ -244,6 +253,13 @@ await receive((event) => {
       break
     case 'speech':
       void hear(event.path)
+      break
+    case 'menu':
+      if (event.item === 'settings') {
+        openSettings()
+      } else {
+        onMenu(event.item)
+      }
       break
   }
 })
