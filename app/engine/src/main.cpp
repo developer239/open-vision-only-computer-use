@@ -20,7 +20,6 @@
 #include <SDL3/SDL_main.h>
 #include <nlohmann/json.hpp>
 
-#include "Detector.h"
 #include "Frame.h"
 #include "Input.h"
 #include "Latest.h"
@@ -34,7 +33,6 @@ namespace familiar {
 namespace {
 
 constexpr auto kFrameInterval = std::chrono::nanoseconds(1'000'000'000 / 60);
-constexpr auto kDetectionInterval = std::chrono::milliseconds(100);
 constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
 constexpr double kNsPerMs = 1'000'000.0;
@@ -49,7 +47,6 @@ constexpr std::string_view kUsage =
     "  --capture-out <file.bmp>  save the last frame captured from the screen\n"
     "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
     "change image every 2 seconds\n"
-    "  --detector <model.onnx>   detect objects with an RF-DETR ONNX model\n"
     "  --allow-input             let the script use the real mouse and keyboard; "
     "F12 stops everything\n"
     "  --actions-out <file>      write the script's actions to a file instead\n"
@@ -60,7 +57,6 @@ struct Options {
   std::optional<std::string> overlayOut;
   std::optional<std::string> captureOut;
   std::vector<std::string> framesIn;
-  std::optional<std::string> detector;
   std::optional<std::string> actionsOut;
   std::optional<std::string> audioIn;
   bool allowsInput = false;
@@ -103,8 +99,6 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       options.captureOut = arguments[i];
     } else if (argument == "--frame-in") {
       options.framesIn.emplace_back(arguments[i]);
-    } else if (argument == "--detector") {
-      options.detector = arguments[i];
     } else if (argument == "--actions-out") {
       options.actionsOut = arguments[i];
     } else if (argument == "--audio-in") {
@@ -152,89 +146,20 @@ void requestQuit() {
 // Everything between frames arriving and scripts seeing them.
 class Pipeline final {
  public:
-  Pipeline(
-      Runtime& runtime, Detector* detector, const DesktopRect& shows,
-      Latest<Frame>& newestFrame
-  )
-      : runtime_(runtime),
-        detector_(detector),
-        shows_(shows),
-        newestFrame_(newestFrame) {
-    if (detector_) {
-      detection_ = std::jthread([this](const std::stop_token& stop) {
-        detectLoop(stop);
-      });
-    }
-  }
+  Pipeline(Runtime& runtime, Latest<Frame>& newestFrame)
+      : runtime_(runtime), newestFrame_(newestFrame) {}
 
   void onFrame(const Frame& frame) {
-    const auto frameId = frames_.fetch_add(1);
-
-    if (detector_) {
-      latest_.publish({.frame = frame, .frameId = frameId});
-    } else {
-      runtime_.send({.frameId = frameId, .captureTimeNs = frame.captureTimeNs});
-    }
-
+    runtime_.send({.frameId = frames_.fetch_add(1), .captureTimeNs = frame.captureTimeNs});
     newestFrame_.publish(frame);
-  }
-
-  void stop() {
-    if (!detection_.joinable()) return;
-
-    detection_.request_stop();
-    detection_.join();
   }
 
   [[nodiscard]] std::int64_t frames() const { return frames_; }
 
-  // Safe to read only after stop().
-  [[nodiscard]] const std::vector<std::int64_t>& detectionsNs() const {
-    return detectionsNs_;
-  }
-
  private:
-  struct NumberedFrame {
-    Frame frame;
-    std::int64_t frameId = 0;
-  };
-
-  void detectLoop(const std::stop_token& stop) {
-    auto next = std::chrono::steady_clock::now();
-
-    while (const auto newest = latest_.take(stop)) {
-      const auto started = nowNs();
-      auto objects = detector_->detect(newest->frame, shows_);
-
-      detectionsNs_.push_back(nowNs() - started);
-
-      if (!objects) {
-        std::println(stderr, "{}", objects.error());
-        requestQuit();
-        return;
-      }
-
-      runtime_.send({
-          .frameId = newest->frameId,
-          .captureTimeNs = newest->frame.captureTimeNs,
-          .objects = std::move(*objects),
-      });
-
-      // Measured from now when detection overran, so that a stall is not followed
-      // by a burst that catches up on detections nobody needs any more.
-      next = std::max(next + kDetectionInterval, std::chrono::steady_clock::now());
-      std::this_thread::sleep_until(next);
-    }
-  }
-
   Runtime& runtime_;
-  Detector* detector_;
-  DesktopRect shows_;
   std::atomic<std::int64_t> frames_ = 0;
-  std::vector<std::int64_t> detectionsNs_;
-  Latest<NumberedFrame> latest_;
   Latest<Frame>& newestFrame_;
-  std::jthread detection_;
 };
 
 int run(const Options& options) {
@@ -270,17 +195,6 @@ int run(const Options& options) {
   if (!overlay) {
     std::println(stderr, "{}", overlay.error());
     return 1;
-  }
-
-  std::unique_ptr<Detector> detector;
-  if (options.detector) {
-    auto loaded = Detector::load(*options.detector);
-    if (!loaded) {
-      std::println(stderr, "{}", loaded.error());
-      return 1;
-    }
-
-    detector = std::move(*loaded);
   }
 
   std::unique_ptr<robot::Session> session;
@@ -409,7 +323,7 @@ int run(const Options& options) {
     return 1;
   }
 
-  Pipeline pipeline(**runtime, detector.get(), shows, newestFrame);
+  Pipeline pipeline(**runtime, newestFrame);
   std::vector<std::int64_t> captureAgesNs;
   std::optional<robot::WindowStream> capture;
   bool isStopping = false;
@@ -556,8 +470,6 @@ int run(const Options& options) {
     if (capture) capture->stop();
   }
 
-  pipeline.stop();
-
   const auto exitCode = (*runtime)->stop();
 
   std::println(
@@ -567,7 +479,6 @@ int run(const Options& options) {
           {"drawLists", (*runtime)->latenciesNs().size()},
           {"renders", renders},
           {"captureAgeMs", percentilesMs(captureAgesNs)},
-          {"detectionMs", percentilesMs(pipeline.detectionsNs())},
           {"latencyMs", percentilesMs((*runtime)->latenciesNs())},
       }
           .dump()

@@ -25,26 +25,12 @@ struct DesktopRect {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DesktopRect, x, y, width, height)
 
-struct DetectedObject {
-  std::string label;
-  float confidence = 0;
-  float x = 0;
-  float y = 0;
-  float width = 0;
-  float height = 0;
-};
-
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
-    DetectedObject, label, confidence, x, y, width, height
-)
-
 struct Snapshot {
   std::int64_t frameId = 0;
   std::int64_t captureTimeNs = 0;
-  std::vector<DetectedObject> objects;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Snapshot, frameId, captureTimeNs, objects)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Snapshot, frameId, captureTimeNs)
 
 struct Color {
   std::uint8_t r = 0;
