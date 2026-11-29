@@ -25,7 +25,7 @@ Run each command by itself, exactly as written here, without && or ; or pipes. O
   familiar reflex stop <id>
   familiar replay <file> <recording>  run a reflex on a recording and print what it would do
   familiar ask <goal>              give an agent a goal
-  familiar listen on|off           hear everything said in the room and pick out what is for you, or only the wake phrase
+  familiar listen on|off           hear everything said in the room and pick out what is for you, or only what is said while the listen hotkey is held
 
 To click something precisely:
   1. if it has text, read gives its exact box. Otherwise look --grid and use the grid labels

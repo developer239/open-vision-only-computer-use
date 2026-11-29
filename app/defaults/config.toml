@@ -25,11 +25,11 @@ alwaysListening = false
 [speaking]
 enabled = true
 # A program that reads its standard input aloud, such as ["say", "-v", "Zoe"].
-# Empty uses the system voice: say on macOS, System.Speech on Windows.
+# Empty uses a female system voice: say's Samantha on macOS, System.Speech's Zira on Windows.
 command = []
 
 [hotkeys]
-# Ctrl and Shift together with one key.
+# Ctrl and Shift together with one key. Hold listen while you speak; alwaysListening turns that on or off.
 listen = "ctrl+shift+space"
 alwaysListening = "ctrl+shift+l"
 

@@ -1,39 +1,34 @@
 import { unlink } from 'node:fs/promises'
 import { HOME, childEnvironment, config, hotkeyKey } from '../shared/config'
 import { hold, logAgent, overhear, release, request } from './agent'
+import { send } from './engine'
 import { setMessage, show } from './overlay'
 
-const LISTENING_MS = 10_000
-// Speech recognition writes this many ways, and people drop the greeting.
-const WAKE_PHRASE = /^\W*(?:(?:hey|hi|okay|ok)\W+)?famil\w*\W*|\b(?:hey|hi|okay|ok)\W+famil\w*\W*/iu
-// The name, which speech recognition would otherwise spell as whatever it sounds like.
-const HEARING_HINT = 'Hey Familiar.'
-const FOLLOW_UP_MINIMUM_WORDS = 3
 const ACKNOWLEDGEMENT = 'Okay'
 const VOICE_MESSAGE = 'voice'
 const MODE_MESSAGE = 'mode'
 // The engine writes each utterance as a 44-byte WAV header and 16 kHz mono 16-bit samples (Speech.cpp).
 const WAV_HEADER_BYTES = 44
 const WAV_BYTES_PER_MS = 32
+// A female voice each system ships with: Samantha on macOS, Zira on Windows, which its hints pick.
 const SYSTEM_VOICE =
   process.platform === 'win32'
     ? [
         'powershell',
         '-NoProfile',
         '-Command',
-        'Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())',
+        'Add-Type -AssemblyName System.Speech; $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female); $voice.Speak([Console]::In.ReadToEnd())',
       ]
-    : ['say']
+    : ['say', '-v', 'Samantha']
 const LISTEN_KEY = hotkeyKey(config.hotkeys.listen)
 const ALWAYS_LISTENING_KEY = hotkeyKey(config.hotkeys.alwaysListening)
 
 let isAlwaysListening = false
-let listeningUntilMs = 0
 let speech: Promise<unknown> = Promise.resolve()
 // Speech queued before the latest interruption is skipped when its turn comes.
 let speechEpoch = 0
 let speaking: Bun.Subprocess | undefined
-let transcribing: Bun.Subprocess | undefined
+const transcribing = new Set<Bun.Subprocess>()
 let isSpeaking = false
 let lastSpokeMs = 0
 let isTranscribing = false
@@ -48,33 +43,29 @@ export const setAlwaysListening = (isOn: boolean): Promise<unknown> => {
   return show()
 }
 
-const stopListening = (): void => {
-  listeningUntilMs = 0
-  setMessage(VOICE_MESSAGE, '')
-}
+export const toggleAlwaysListening = (): Promise<unknown> => setAlwaysListening(!isAlwaysListening)
 
-const startListening = (): Promise<unknown> => {
-  listeningUntilMs = Date.now() + LISTENING_MS
-  setMessage(VOICE_MESSAGE, 'Listening...')
-
-  // Nothing was asked in time, so what was waiting may go on.
-  setTimeout(() => {
-    if (listeningUntilMs !== 0 && Date.now() >= listeningUntilMs) {
-      stopListening()
-      release()
-      void show()
-    }
-  }, LISTENING_MS)
-
-  return show()
-}
-
-// The user is about to ask for something: Familiar stops talking and doing, and listens.
-const listenForRequest = (): Promise<unknown> => {
+// While the listen hotkey is held, Familiar stops talking and doing, and records the user.
+const startTalking = (): Promise<unknown> => {
   hold()
   stopSpeaking()
+  setMessage(VOICE_MESSAGE, `Listening, until you let go of ${config.hotkeys.listen}...`)
 
-  return startListening()
+  return Promise.all([show(), send({ command: 'record', isOn: true })])
+}
+
+const stopTalking = (): Promise<unknown> => {
+  setMessage(VOICE_MESSAGE, 'Hearing...')
+
+  return Promise.all([show(), send({ command: 'record', isOn: false })])
+}
+
+// Nothing was asked, so what was waiting may go on.
+const giveUpTalking = (message: string): Promise<unknown> => {
+  release()
+  setMessage(VOICE_MESSAGE, message)
+
+  return show()
 }
 
 const speakNow = async (text: string, epoch: number): Promise<void> => {
@@ -133,7 +124,6 @@ const actOnRequest = async (goal: string): Promise<void> => {
   const reply = request(goal)
 
   stopSpeaking()
-  stopListening()
   setMessage(VOICE_MESSAGE, `Heard: ${goal}`)
   void speak(ACKNOWLEDGEMENT).catch(console.error)
   void show()
@@ -146,47 +136,32 @@ const actOnRequest = async (goal: string): Promise<void> => {
   }
 }
 
-const actOnSpeech = (heard: string, isOwnVoice: boolean): Promise<void> => {
-  const wakePhrase = WAKE_PHRASE.exec(heard)
-  const isListening = Date.now() < listeningUntilMs
-
+const overhearSpeech = (heard: string, isOwnVoice: boolean): void => {
   logAgent(`[heard${isOwnVoice ? ' while speaking' : ''}] ${heard}`)
 
-  // Over its own voice the microphone mostly hears Familiar itself, so only the wake phrase counts as the user.
-  if (isOwnVoice && !wakePhrase) {
-    return Promise.resolve()
-  }
-
-  if (wakePhrase) {
-    const goal = heard.slice(wakePhrase.index + wakePhrase[0].length).trim()
-
-    return goal ? actOnRequest(goal) : listenForRequest().then(() => undefined)
-  }
-
-  // Without the wake phrase, short fragments are far more often noise than a request.
-  if (isListening && heard.split(/\s+/u).length >= FOLLOW_UP_MINIMUM_WORDS) {
-    return actOnRequest(heard)
-  }
-
-  if (isAlwaysListening) {
+  // Over its own voice the microphone mostly hears Familiar itself.
+  if (!isOwnVoice) {
     overhear(heard)
   }
-
-  return Promise.resolve()
 }
 
 const transcribe = async (path: string): Promise<string> => {
   const { command, model, language } = config.hearing
-  const whisper = Bun.spawn(
-    [...command, '-m', model, '-f', path, '-nt', '-np', '-l', language, '--prompt', HEARING_HINT],
-    { cwd: HOME, env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
-  )
+  const whisper = Bun.spawn([...command, '-m', model, '-f', path, '-nt', '-np', '-l', language], {
+    cwd: HOME,
+    env: childEnvironment(),
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+    windowsHide: true,
+  })
 
-  transcribing = whisper
+  transcribing.add(whisper)
 
   const [text, errors] = await Promise.all([new Response(whisper.stdout).text(), new Response(whisper.stderr).text()])
   const exitCode = await whisper.exited
 
+  transcribing.delete(whisper)
   await unlink(path)
 
   if (exitCode !== 0) {
@@ -197,14 +172,14 @@ const transcribe = async (path: string): Promise<string> => {
   return text.replaceAll(/\[[^\]]*\]|\([^)]*\)/gu, '').trim()
 }
 
-const transcribeAndAct = async (path: string, isOwnVoice: boolean): Promise<void> => {
+const transcribeAndOverhear = async (path: string, isOwnVoice: boolean): Promise<void> => {
   isTranscribing = true
 
   try {
     const heard = await transcribe(path)
 
     if (heard) {
-      void actOnSpeech(heard, isOwnVoice).catch((error: unknown) => logAgent(`[voice] ${(error as Error).message}`))
+      overhearSpeech(heard, isOwnVoice)
     }
   } catch (error) {
     setMessage(VOICE_MESSAGE, `Could not hear: ${(error as Error).message}`)
@@ -218,41 +193,64 @@ const transcribeAndAct = async (path: string, isOwnVoice: boolean): Promise<void
   heardWhileBusy = undefined
 
   if (next) {
-    await transcribeAndAct(next.path, next.isOwnVoice)
+    await transcribeAndOverhear(next.path, next.isOwnVoice)
   }
 }
 
-// Only the newest speech matters: a backlog would answer things said long ago.
-export const hear = (path: string): Promise<void> => {
+// What the room says matters only while always listening, and then only the newest: a backlog would answer things
+// said long ago.
+export const hear = async (path: string): Promise<void> => {
+  if (!isAlwaysListening) {
+    return unlink(path)
+  }
+
   const startedMs = Date.now() - (Bun.file(path).size - WAV_HEADER_BYTES) / WAV_BYTES_PER_MS
   const isOwnVoice = isSpeaking || lastSpokeMs >= startedMs
 
   if (isTranscribing) {
     heardWhileBusy = { path, isOwnVoice }
-    return Promise.resolve()
+    return undefined
   }
 
-  return transcribeAndAct(path, isOwnVoice)
+  return transcribeAndOverhear(path, isOwnVoice)
+}
+
+// What the user said while holding the listen hotkey is for Familiar, however short.
+export const onRecorded = async (path: string | undefined): Promise<unknown> => {
+  if (!path) {
+    return giveUpTalking('')
+  }
+
+  const heard = await transcribe(path).catch((error: unknown) => {
+    void giveUpTalking(`Could not hear: ${(error as Error).message}`)
+
+    return undefined
+  })
+
+  if (heard === undefined) {
+    return undefined
+  }
+
+  logAgent(`[heard] ${heard}`)
+
+  return heard ? actOnRequest(heard) : giveUpTalking('')
 }
 
 // Leaves nothing talking or transcribing behind when Familiar stops.
 export const stopVoice = (): void => {
   stopSpeaking()
-  transcribing?.kill()
-}
 
-export const onMenu = (item: 'listen' | 'always-listening'): void => {
-  if (item === 'listen') {
-    void listenForRequest()
-  } else {
-    void setAlwaysListening(!isAlwaysListening)
+  for (const whisper of transcribing) {
+    whisper.kill()
   }
 }
 
-export const onHotkey = (key: number): void => {
+export const onHotkey = (key: number, isDown: boolean): void => {
   if (key === LISTEN_KEY) {
-    void listenForRequest()
-  } else if (key === ALWAYS_LISTENING_KEY) {
-    void setAlwaysListening(!isAlwaysListening)
+    void (isDown ? startTalking() : stopTalking()).catch((error: unknown) =>
+      logAgent(`[voice] ${(error as Error).message}`)
+    )
+  } else if (key === ALWAYS_LISTENING_KEY && isDown) {
+    void toggleAlwaysListening()
   }
 }

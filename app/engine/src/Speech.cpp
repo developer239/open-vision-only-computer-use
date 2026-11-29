@@ -15,7 +15,8 @@ namespace familiar {
 namespace {
 
 constexpr int kSampleRate = 16000;
-constexpr std::size_t kFrameSamples = kSampleRate * 30 / 1000;
+constexpr auto kFrameDuration = std::chrono::milliseconds(30);
+constexpr std::size_t kFrameSamples = kSampleRate * kFrameDuration.count() / 1000;
 constexpr std::size_t kLeadInSamples = kSampleRate * 300 / 1000;
 constexpr std::size_t kLongestUtteranceSamples = kSampleRate * 15;
 constexpr std::size_t kShortestUtteranceSamples = kSampleRate * 400 / 1000;
@@ -84,8 +85,7 @@ std::optional<std::vector<std::int16_t>> SpeechDetector::feed(
   while (!finished && recent_.size() >= kFrameSamples) {
     const auto frame = std::span(recent_).first(kFrameSamples);
     const auto level = loudness(frame);
-    const auto isLoud =
-        level > std::max(kMinimumLoudness, noiseFloor_ * kLoudnessAboveNoise);
+    const auto isLoud = isLouderThanRoom(level);
 
     if (isSpeaking_) {
       utterance_.insert(utterance_.end(), frame.begin(), frame.end());
@@ -133,6 +133,23 @@ std::optional<std::vector<std::int16_t>> SpeechDetector::feed(
   return finished;
 }
 
+bool SpeechDetector::isLouderThanRoom(const float level) const {
+  return level > std::max(kMinimumLoudness, noiseFloor_ * kLoudnessAboveNoise);
+}
+
+bool SpeechDetector::isLoud(const std::span<const std::int16_t> samples) const {
+  return isLouderThanRoom(loudness(samples));
+}
+
+void SpeechDetector::reset() {
+  recent_.clear();
+  leadIn_.clear();
+  utterance_.clear();
+  loudFrames_ = 0;
+  quietFrames_ = 0;
+  isSpeaking_ = false;
+}
+
 std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::fromMicrophone(
     OnSpeech onSpeech
 ) {
@@ -166,7 +183,7 @@ std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::from
 
       const auto heard = std::span(samples).first(static_cast<std::size_t>(bytes) / sizeof(std::int16_t));
 
-      if (const auto utterance = detector.feed(heard)) raw->report(*utterance);
+      raw->hear(detector, heard);
     }
   });
 
@@ -174,7 +191,7 @@ std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::from
 }
 
 std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::fromFile(
-    const std::string& path, OnSpeech onSpeech
+    const std::string& path, OnSpeech onSpeech, std::optional<Hold> hold
 ) {
   SDL_AudioSpec spec;
   Uint8* loaded = nullptr;
@@ -206,22 +223,43 @@ std::expected<std::unique_ptr<SpeechListener>, std::string> SpeechListener::from
   std::memcpy(samples.data(), converted, static_cast<std::size_t>(convertedBytes));
   SDL_free(converted);
 
-  // Silence on the end, so that the last words count as finished.
-  samples.resize(samples.size() + kFrameSamples * (kQuietFramesToEnd + 1));
-
   auto listener = std::unique_ptr<SpeechListener>(new SpeechListener(std::move(onSpeech)));
 
   listener->thread_ = std::jthread(
-      [raw = listener.get(), samples = std::move(samples)](const std::stop_token& stop) {
+      [raw = listener.get(), samples = std::move(samples), hold = std::move(hold)](
+          const std::stop_token& stop
+      ) {
         SpeechDetector detector;
+        const std::vector<std::int16_t> silence(kFrameSamples);
+        const auto holdFrom = hold ? static_cast<std::size_t>(kSampleRate * hold->from.count() / 1000) : 0;
+        auto isHeld = false;
+        auto next = std::chrono::steady_clock::now();
 
-        for (std::size_t at = 0; at < samples.size() && !stop.stop_requested();
-             at += kFrameSamples) {
-          const auto count = std::min<std::size_t>(kFrameSamples, samples.size() - at);
+        // At the pace a microphone would deliver it, and silent once the file
+        // ends, so recording on and off lands where it would on a microphone.
+        for (std::size_t at = 0; !stop.stop_requested(); at += kFrameSamples) {
+          if (hold && !isHeld && at >= holdFrom && at < samples.size()) {
+            hold->press(true);
+            isHeld = true;
 
-          if (const auto utterance = detector.feed(std::span(samples).subspan(at, count))) {
-            raw->report(*utterance);
+            // A user speaks once they see Familiar listening, not before.
+            while (!raw->isRecording_ && !stop.stop_requested()) {
+              std::this_thread::sleep_for(kFrameDuration);
+            }
+
+            next = std::chrono::steady_clock::now();
           }
+
+          if (isHeld && at >= samples.size()) {
+            hold->press(false);
+            isHeld = false;
+          }
+
+          const auto count = at < samples.size() ? std::min(kFrameSamples, samples.size() - at) : 0;
+
+          raw->hear(detector, count > 0 ? std::span(samples).subspan(at, count) : std::span(silence));
+          next += kFrameDuration;
+          std::this_thread::sleep_until(next);
         }
       }
   );
@@ -235,15 +273,50 @@ SpeechListener::~SpeechListener() {
   if (stream_) SDL_DestroyAudioStream(stream_);
 }
 
-void SpeechListener::report(const std::span<const std::int16_t> utterance) {
+void SpeechListener::record(const bool isOn) { isRecording_ = isOn; }
+
+void SpeechListener::hear(
+    SpeechDetector& detector, const std::span<const std::int16_t> samples
+) {
+  if (isRecording_) {
+    if (!wasRecording_) {
+      detector.reset();
+      recorded_.clear();
+      loudChunks_ = 0;
+      wasRecording_ = true;
+    }
+
+    recorded_.insert(recorded_.end(), samples.begin(), samples.end());
+
+    if (detector.isLoud(samples)) loudChunks_++;
+
+    return;
+  }
+
+  if (wasRecording_) {
+    wasRecording_ = false;
+
+    // Loud for as long as the detector needs to hear speech start, or nobody
+    // spoke, and speech recognition would only make words up from the silence.
+    if (loudChunks_ >= kLoudFramesToStart) {
+      report(recorded_, true);
+    } else {
+      onSpeech_(std::nullopt, true);
+    }
+  }
+
+  if (const auto utterance = detector.feed(samples)) report(*utterance, false);
+}
+
+void SpeechListener::report(const std::span<const std::int16_t> samples, const bool isRecorded) {
   const auto directory = std::filesystem::temp_directory_path() / "familiar";
 
   std::filesystem::create_directories(directory);
 
   const auto path = directory / std::format("speech-{}.wav", utterances_++);
 
-  saveWav(path, utterance);
-  onSpeech_(path.string());
+  saveWav(path, samples);
+  onSpeech_(path.string(), isRecorded);
 }
 
 }  // namespace familiar

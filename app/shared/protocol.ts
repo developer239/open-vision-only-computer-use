@@ -95,14 +95,18 @@ export type Command =
   | { command: 'read'; regions: Record<string, IRegion> }
   | { command: 'capture'; isOn: boolean }
   | { command: 'track'; marks: ITrackedMark[] }
+  // While on, everything the microphone hears is one recording, reported when it is turned off.
+  | { command: 'record'; isOn: boolean }
 
 // What the engine reports on its own, apart from answers to commands.
 export type EngineEvent =
-  // A key pressed while Ctrl and Shift are held.
-  | { event: 'hotkey'; key: Key }
+  // A key pressed while Ctrl and Shift are held, and let go once it or either of them is.
+  | { event: 'hotkey'; key: Key; isDown: boolean }
   // An utterance heard on the microphone, as a 16 kHz mono WAV file.
   | { event: 'speech'; path: string }
+  // The end of a recording, with no file when nobody spoke in it.
+  | { event: 'recorded'; path?: string }
   // Marks whose objects moved or were lost.
   | { event: 'tracks'; tracks: ITrackedMark[] }
   // An entry picked in the tray menu.
-  | { event: 'menu'; item: 'listen' | 'always-listening' | 'settings' }
+  | { event: 'menu'; item: 'always-listening' | 'settings' }

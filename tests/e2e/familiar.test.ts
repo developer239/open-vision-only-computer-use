@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { IReadResult } from '../../app/shared/protocol'
+import { type IReadResult, KEY } from '../../app/shared/protocol'
 
 const CLI = join(import.meta.dir, '../../app/cli/familiar.ts')
 const FIXTURES = join(import.meta.dir, '../fixtures')
@@ -168,7 +168,11 @@ const useFakeWhisper = async (text: string): Promise<void> => {
   await configure({ hearing: { command: [process.execPath, 'run', join(FIXTURES, 'fake-whisper.ts')] } })
 }
 
-const startHearing = async (audio = SPEECH): Promise<void> => {
+// Plays the audio as the microphone, with the listen hotkey (the default ctrl+shift+space) held from holdFromMs to the
+// end when one is given.
+const startHearing = async (audio = SPEECH, holdFromMs?: number): Promise<void> => {
+  const hold = holdFromMs === undefined ? [] : ['--hold-key', String(KEY.SPACE), '--hold-from', String(holdFromMs)]
+
   await familiar(
     'start',
     '--frame-in',
@@ -176,12 +180,13 @@ const startHearing = async (audio = SPEECH): Promise<void> => {
     '--overlay-out',
     join(env.FAMILIAR_HOME ?? '', 'o.bmp'),
     '--audio-in',
-    audio
+    audio,
+    ...hold
   )
 }
 
-// The speech fixture said twice, so the engine hears two utterances.
-const speechTwice = async (): Promise<string> => {
+// The speech fixture said twice, so the engine hears two utterances. Returns the file and where the second starts.
+const speechTwice = async (): Promise<{ path: string; secondFromMs: number }> => {
   const speech = await readFile(SPEECH)
   const dataAt = speech.indexOf('data') + 8
   const silence = Buffer.alloc(WAV_BYTES_PER_SECOND * SILENCE_SECONDS)
@@ -196,7 +201,7 @@ const speechTwice = async (): Promise<string> => {
   header.writeUInt32LE(samples.length, WAV_HEADER_BYTES - 4)
   await writeFile(path, Buffer.concat([header, samples]))
 
-  return path
+  return { path, secondFromMs: Math.round(((speech.length - dataAt) / WAV_BYTES_PER_SECOND + SILENCE_SECONDS) * 1000) }
 }
 
 const waitForTurns = async (agentLog: string, count: number, startedMs = Date.now()): Promise<IAgentTurn[]> => {
@@ -715,37 +720,42 @@ describe('[cli] Familiar', () => {
     expect((JSON.parse(stdout) as { isCapturing: boolean }).isCapturing).toBe(true)
   })
 
-  test('should start an agent turn from speech that begins with the wake phrase', async () => {
+  test('should start an agent turn from what is said while the listen hotkey is held, however short', async () => {
     // Arrange
     const agentLog = await useFakeAgent()
 
-    await useFakeWhisper('Hey Familiar, where do I go?')
+    await useFakeWhisper('Yes.')
 
     // Act
-    await startHearing()
+    await startHearing(SPEECH, 0)
+    await waitForMessage('Heard: Yes.')
     const [turn] = await waitForTurns(agentLog, 1)
 
     // Assert
-    const prompt = turn?.args[turn.args.indexOf('-p') + 1]
-
-    expect(prompt).toContain('The user said to you: where do I go?')
-    expect(prompt).not.toContain('Familiar,')
+    expect(turn?.args[turn.args.indexOf('-p') + 1]).toBe('The user said to you: Yes.')
   })
 
-  test('should accept the wake word alone and show what it heard while the agent works', async () => {
-    // Arrange
-    const agentLog = await useFakeAgent()
+  test(
+    'should ignore speech without the listen hotkey unless always listening',
+    async () => {
+      // Arrange
+      const agentLog = await useFakeAgent()
 
-    await useFakeWhisper('Familiar, can you hear me?')
+      // A turn that lasts until the speech has long ended.
+      env = { ...env, FAKE_AGENT_TURN_MS: '4000' }
+      await useFakeWhisper('open the map')
 
-    // Act
-    await startHearing()
-    await waitForMessage('Heard: can you hear me?')
-    const [turn] = await waitForTurns(agentLog, 1)
+      // Act
+      await startHearing()
+      await familiar('ask', 'are you there')
+      const turns = await waitForTurns(agentLog, 1)
 
-    // Assert
-    expect(turn?.args[turn.args.indexOf('-p') + 1]).toContain('can you hear me?')
-  })
+      // Assert
+      expect(turns.map((turn) => turn.args[turn.args.indexOf('-p') + 1])).toStrictEqual(['are you there'])
+      expect(await Bun.file(env.FAKE_WHISPER_COUNTER ?? '').exists()).toBe(false)
+    },
+    VOICE_TEST_TIMEOUT_MS
+  )
 
   test(
     'should speak what the agent says in a spoken turn before its say returns, one text at a time',
@@ -755,13 +765,13 @@ describe('[cli] Familiar', () => {
       const voiceLog = join(env.FAMILIAR_HOME ?? '', 'voice.jsonl')
 
       env = { ...env, FAKE_AGENT_SAYS: 'first|second', FAKE_VOICE_LOG: voiceLog, FAKE_VOICE_MS: '700' }
-      await useFakeWhisper('Hey Familiar, show me around')
+      await useFakeWhisper('show me around')
       await configure({
         speaking: { enabled: true, command: [process.execPath, 'run', join(FIXTURES, 'fake-voice.ts')] },
       })
 
       // Act
-      await startHearing()
+      await startHearing(SPEECH, 0)
       const [turn] = await waitForTurns(agentLog, 1)
 
       // Assert
@@ -781,16 +791,19 @@ describe('[cli] Familiar', () => {
   )
 
   test(
-    'should cut off a running turn when the user speaks a new request',
+    'should cut off a running turn when the user holds the listen hotkey to ask something new',
     async () => {
       // Arrange
       const agentLog = await useFakeAgent()
+      const { path, secondFromMs } = await speechTwice()
 
-      env = { ...env, FAKE_AGENT_TURN_MS: '3000', FAKE_WHISPER_GAP_MS: '500' }
-      await useFakeWhisper('Hey Familiar, open the map|Hey Familiar, no, open the inventory')
+      // Still running when the key is pressed, about four seconds in.
+      env = { ...env, FAKE_AGENT_TURN_MS: '3000' }
+      await useFakeWhisper('open the map|no, open the inventory')
+      await configure({ hearing: { alwaysListening: true } })
 
       // Act
-      await startHearing(await speechTwice())
+      await startHearing(path, secondFromMs)
       const turns = await waitForTurns(agentLog, 1)
 
       // Assert
@@ -813,7 +826,7 @@ describe('[cli] Familiar', () => {
       await configure({ hearing: { alwaysListening: true } })
 
       // Act
-      await startHearing(await speechTwice())
+      await startHearing((await speechTwice()).path)
       const [turn] = await waitForTurns(agentLog, 1)
       await familiar('listen', 'off')
       const { stdout } = await familiar('status')

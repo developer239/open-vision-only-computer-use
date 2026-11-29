@@ -86,10 +86,6 @@ std::expected<TrayPointer, std::string> createTray(Runtime& runtime) {
 
   const auto isFilled =
       addEntry(
-          "Listen",
-          [](void* target, SDL_TrayEntry*) { sendMenuEvent(target, "listen"); }
-      ) &&
-      addEntry(
           "Always listening on or off",
           [](void* target, SDL_TrayEntry*) {
             sendMenuEvent(target, "always-listening");

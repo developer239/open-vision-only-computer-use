@@ -22,6 +22,9 @@ namespace familiar {
 // Turns screen capture on, returning once a new frame is in, or off.
 using SetCapture = std::function<std::expected<void, std::string>(bool isOn)>;
 
+// Starts or ends a recording of everything the microphone hears.
+using SetRecording = std::function<std::expected<void, std::string>(bool isOn)>;
+
 // The child process running the TypeScript side, usually bun. Keeping it out of
 // this process means a garbage collection pause, a blocking script or a crash
 // can never freeze the overlay.
@@ -29,7 +32,8 @@ class Runtime final {
  public:
   static std::expected<std::unique_ptr<Runtime>, std::string> start(
       const std::vector<std::string>& command, Input& input,
-      Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture
+      Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture,
+      SetRecording setRecording
   );
 
   ~Runtime();
@@ -56,7 +60,7 @@ class Runtime final {
 
   Runtime(
       SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
-      const DesktopRect& shows, SetCapture setCapture
+      const DesktopRect& shows, SetCapture setCapture, SetRecording setRecording
   );
 
   void writeLoop(const std::stop_token& stop);
@@ -71,6 +75,7 @@ class Runtime final {
   Latest<Frame>& newestFrame_;
   DesktopRect shows_;
   SetCapture setCapture_;
+  SetRecording setRecording_;
   Queue<nlohmann::json> responses_;
   Queue<Observation> observations_;
   std::vector<DrawItem> shownItems_;

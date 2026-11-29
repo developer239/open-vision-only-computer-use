@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <expected>
@@ -8,6 +9,7 @@
 #include <optional>
 #include <print>
 #include <set>
+#include <utility>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,13 +51,17 @@ constexpr std::string_view kUsage =
     "F12 stops everything\n"
     "  --actions-out <file>      write the script's actions to a file instead\n"
     "  --listen                  hear the microphone and report ctrl+shift+<key>\n"
-    "  --audio-in <file.wav>     hear this file instead of the microphone";
+    "  --audio-in <file.wav>     hear this file instead of the microphone\n"
+    "  --hold-key <HID usage>    hold ctrl+shift+<key> while the --audio-in file plays\n"
+    "  --hold-from <ms>          press it this far into the file instead of at its start";
 
 struct Options {
   std::optional<std::string> overlayOut;
   std::vector<std::string> framesIn;
   std::optional<std::string> actionsOut;
   std::optional<std::string> audioIn;
+  std::optional<int> holdKey;
+  int holdFromMs = 0;
   bool allowsInput = false;
   bool listens = false;
   std::vector<std::string> command;
@@ -64,6 +70,16 @@ struct Options {
   // for, so these runs work anywhere, including in CI.
   [[nodiscard]] bool capturesScreen() const { return !overlayOut && framesIn.empty(); }
 };
+
+// The whole argument as a whole number, or none.
+std::optional<int> wholeNumber(const std::string_view text) {
+  int value = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+
+  if (error != std::errc{} || end != text.data() + text.size()) return std::nullopt;
+
+  return value;
+}
 
 std::optional<Options> parseOptions(const std::span<char*> arguments) {
   Options options;
@@ -98,6 +114,16 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
       options.actionsOut = arguments[i];
     } else if (argument == "--audio-in") {
       options.audioIn = arguments[i];
+    } else if (argument == "--hold-key") {
+      const auto key = wholeNumber(arguments[i]);
+      if (!key) return std::nullopt;
+
+      options.holdKey = key;
+    } else if (argument == "--hold-from") {
+      const auto ms = wholeNumber(arguments[i]);
+      if (!ms || *ms < 0) return std::nullopt;
+
+      options.holdFromMs = *ms;
     } else {
       return std::nullopt;
     }
@@ -105,6 +131,7 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
 
   if (options.command.empty()) return std::nullopt;
   if (options.allowsInput && options.actionsOut) return std::nullopt;
+  if (options.holdKey && !options.audioIn) return std::nullopt;
 
   return options;
 }
@@ -219,18 +246,13 @@ int run(const Options& options) {
   if (watchesKeys) {
     keyWatcher = std::jthread([&session, &hotkeyTarget] {
       std::set<robot::Key> held;
+      // Hotkeys reported down, which are reported up once their key or Ctrl or
+      // Shift is let go, so the server knows when a hold ends.
+      std::set<robot::Key> hotkeysDown;
       const auto started = session->eventTap().start([&](const robot::InputEvent& event) {
         const auto key = std::get_if<robot::KeyEvent>(&event);
         if (!key) return;
 
-        if (!key->down) {
-          held.erase(key->key);
-          return;
-        }
-
-        if (key->key == kPanicKey) requestQuit();
-
-        const auto isFirstPress = held.insert(key->key).second;
         const auto runtime = hotkeyTarget.load();
 
         const auto isControl = [](const robot::Key pressed) {
@@ -243,15 +265,43 @@ int run(const Options& options) {
                  pressed == robot::Key::RightShift;
         };
 
+        const auto report = [&](const robot::Key hotkey, const bool isDown) {
+          if (!runtime) return;
+
+          runtime->sendEvent(
+              {{"event", "hotkey"}, {"key", robot::keyToHidUsage(hotkey)}, {"isDown", isDown}}
+          );
+        };
+
+        if (!key->down) {
+          held.erase(key->key);
+
+          const auto isModifierGone = !std::ranges::any_of(held, isControl) ||
+                                      !std::ranges::any_of(held, isShift);
+
+          for (const auto hotkey : std::exchange(hotkeysDown, {})) {
+            if (hotkey == key->key || isModifierGone) {
+              report(hotkey, false);
+            } else {
+              hotkeysDown.insert(hotkey);
+            }
+          }
+
+          return;
+        }
+
+        if (key->key == kPanicKey) requestQuit();
+
+        const auto isFirstPress = held.insert(key->key).second;
+
         // A Key's value is its HID usage id, the id actions name keys by, and a
         // key robot cannot name has none.
         if (isFirstPress && runtime && key->key != robot::Key::Unknown &&
             !isControl(key->key) && !isShift(key->key) &&
             std::ranges::any_of(held, isControl) &&
             std::ranges::any_of(held, isShift)) {
-          runtime->sendEvent(
-              {{"event", "hotkey"}, {"key", robot::keyToHidUsage(key->key)}}
-          );
+          hotkeysDown.insert(key->key);
+          report(key->key, true);
         }
       });
 
@@ -331,6 +381,9 @@ int run(const Options& options) {
     });
   }
 
+  // Set while the microphone is open, for the runtime's record command.
+  std::atomic<SpeechListener*> recorder = nullptr;
+
   // Only the runtime's observer thread switches capture while the runtime
   // runs, so capture needs no lock: this thread touches it again only once the
   // runtime has stopped.
@@ -362,6 +415,14 @@ int run(const Options& options) {
         }
 
         return {};
+      },
+      [&recorder](const bool isOn) -> std::expected<void, std::string> {
+        const auto listener = recorder.load();
+        if (!listener) return std::unexpected("Familiar is not listening: start it with --listen");
+
+        listener->record(isOn);
+
+        return {};
       }
   );
   if (!runtime) {
@@ -372,11 +433,25 @@ int run(const Options& options) {
   std::unique_ptr<SpeechListener> speech;
 
   if (options.listens || options.audioIn) {
-    const auto onSpeech = [&runtime](const std::string& path) {
-      (*runtime)->sendEvent({{"event", "speech"}, {"path", path}});
+    // A recording ends whether or not anybody spoke in it, so it is always reported.
+    const auto onSpeech = [&runtime](const std::optional<std::string>& path, const bool isRecorded) {
+      auto event = nlohmann::json{{"event", isRecorded ? "recorded" : "speech"}};
+
+      if (path) event["path"] = *path;
+
+      (*runtime)->sendEvent(event);
     };
+    // Stands in for the user holding a hotkey, which the key watcher reports.
+    const auto hold = options.holdKey.transform([&](const int key) {
+      return SpeechListener::Hold{
+          .from = std::chrono::milliseconds(options.holdFromMs),
+          .press = [&runtime, key](const bool isDown) {
+            (*runtime)->sendEvent({{"event", "hotkey"}, {"key", key}, {"isDown", isDown}});
+          },
+      };
+    });
     auto listener = options.audioIn
-                        ? SpeechListener::fromFile(*options.audioIn, onSpeech)
+                        ? SpeechListener::fromFile(*options.audioIn, onSpeech, hold)
                         : SpeechListener::fromMicrophone(onSpeech);
     if (!listener) {
       std::println(stderr, "{}", listener.error());
@@ -384,6 +459,7 @@ int run(const Options& options) {
     }
 
     speech = std::move(*listener);
+    recorder = speech.get();
   }
 
   TrayPointer tray;
@@ -410,6 +486,7 @@ int run(const Options& options) {
   }
 
   hotkeyTarget = nullptr;
+  recorder = nullptr;
   speech.reset();
 
   const auto exitCode = (*runtime)->stop();

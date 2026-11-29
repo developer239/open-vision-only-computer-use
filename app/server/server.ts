@@ -35,11 +35,12 @@ import {
   alwaysListening,
   hear,
   onHotkey,
-  onMenu,
+  onRecorded,
   setAlwaysListening,
   speak,
   speechGeneration,
   stopVoice,
+  toggleAlwaysListening,
 } from './voice'
 
 type Args = Record<string, unknown>
@@ -266,16 +267,19 @@ await receive((event) => {
       applyTracks(event.tracks)
       break
     case 'hotkey':
-      onHotkey(event.key)
+      onHotkey(event.key, event.isDown)
       break
     case 'speech':
       void hear(event.path)
+      break
+    case 'recorded':
+      void onRecorded(event.path)
       break
     case 'menu':
       if (event.item === 'settings') {
         openSettings()
       } else {
-        onMenu(event.item)
+        void toggleAlwaysListening()
       }
       break
   }

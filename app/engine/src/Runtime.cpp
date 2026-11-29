@@ -66,7 +66,8 @@ Uint32 drawListEvent() {
 
 std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
     const std::vector<std::string>& command, Input& input,
-    Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture
+    Latest<Frame>& newestFrame, const DesktopRect& shows, SetCapture setCapture,
+    SetRecording setRecording
 ) {
   std::vector<const char*> arguments;
   arguments.reserve(command.size() + 1);
@@ -107,19 +108,20 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
   }
 
   return std::unique_ptr<Runtime>(
-      new Runtime(process, input, newestFrame, shows, std::move(setCapture))
+      new Runtime(process, input, newestFrame, shows, std::move(setCapture), std::move(setRecording))
   );
 }
 
 Runtime::Runtime(
     SDL_Process* process, Input& input, Latest<Frame>& newestFrame,
-    const DesktopRect& shows, SetCapture setCapture
+    const DesktopRect& shows, SetCapture setCapture, SetRecording setRecording
 )
     : process_(process),
       input_(input),
       newestFrame_(newestFrame),
       shows_(shows),
       setCapture_(std::move(setCapture)),
+      setRecording_(std::move(setRecording)),
       tracker_(newestFrame, shows, [this](const std::vector<TrackedMark>& changed) {
         sendEvent({{"event", "tracks"}, {"tracks", changed}});
       }),
@@ -232,6 +234,10 @@ void Runtime::handleLine(const std::string& line) {
     } else if (name == "track") {
       tracker_.follow(command.at("marks").get<std::vector<TrackedMark>>());
       responses_.push(nlohmann::json{{"id", id}});
+    } else if (name == "record") {
+      const auto done = setRecording_(command.at("isOn").get<bool>());
+
+      responses_.push(done ? nlohmann::json{{"id", id}} : nlohmann::json{{"id", id}, {"error", done.error()}});
     } else if (name == "capture" || name == "look" || name == "read") {
       observations_.push({.command = command, .items = shownItems_});
     } else {

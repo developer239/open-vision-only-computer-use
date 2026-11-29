@@ -4,11 +4,10 @@ What happens behind the voice: listening, turns, reflexes, marks, the processes 
 
 ## Listening
 
-Familiar is meant to stay running. At rest it copies no frames and runs no model on silence: the engine only watches keys and how loud the microphone is. Each stretch of speech it hears is transcribed locally by whisper.cpp's `whisper-cli`.
+Familiar is meant to stay running. At rest it copies no frames and runs no model on silence: the engine only watches keys and how loud the microphone is. What it hears is transcribed locally by whisper.cpp's `whisper-cli`.
 
-- Saying "Hey Familiar, ..." or pressing the listen hotkey and speaking becomes a request. Familiar says "Okay", shows what it heard, and starts a turn. A new request cuts off the turn that is running.
-- With always-on listening, everything else it hears goes to the agent as something overheard, and the agent decides whether it was meant for it. What it overhears while a turn runs waits and goes to the agent as one turn afterwards.
-- While Familiar itself is speaking, the microphone mostly hears Familiar, so only the wake phrase counts then.
+- Holding the listen hotkey stops what Familiar is saying and doing and records everything until the key is let go. That recording becomes a request, however short, unless nobody spoke in it. Familiar says "Okay", shows what it heard, and starts a turn.
+- With always-on listening, each stretch of speech it hears goes to the agent as something overheard, and the agent decides whether it was meant for it. What it overhears while a turn runs waits and goes to the agent as one turn afterwards. What it hears while Familiar itself is speaking is dropped, since that is mostly Familiar.
 
 Everything the agent shows with `say` during a spoken turn is also spoken, and `say` returns once it has been spoken, so the screen, the voice and the agent stay together. Capture turns itself on when something needs the screen and off when nothing has needed it for a while. `familiar log` follows what the agent is thinking and doing.
 
@@ -47,7 +46,7 @@ The engine and the server exchange newline-delimited JSON over the server's stdi
 
 The Finder and the Start menu start the engine with no arguments. It then listens, may use the mouse and keyboard, and runs the `familiar` program installed next to it as its server. It writes its log to `familiar/engine.log` in the system's temporary folder, and when it stops on an error it shows the end of that log and its path in a message box.
 
-The tray menu's **Listen** and **Always listening on or off** do what the two hotkeys do. **Settings** opens the Familiar folder, first writing a `config.toml` with every setting commented out if there is none. Settings, the personality and memory are covered in [Change Familiar's settings](settings.md).
+The tray menu's **Always listening on or off** does what its hotkey does. **Settings** opens the Familiar folder, first writing a `config.toml` with every setting commented out if there is none. Settings, the personality and memory are covered in [Change Familiar's settings](settings.md).
 
 ## Engine options
 

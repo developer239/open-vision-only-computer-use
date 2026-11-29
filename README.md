@@ -19,16 +19,16 @@ You need Claude Code installed and signed in, so `claude` works in a terminal, a
 3. On macOS, drag Familiar to Applications and open it. Allow the microphone, Screen Recording, Accessibility and Input Monitoring when macOS asks, then open Familiar again. A build signed ad hoc, which is what CI makes, opens only after you allow it in System Settings.
 4. On Windows, run `Familiar-Setup.exe`. It installs for your user, can start Familiar when you sign in, and needs no screen or input permissions.
 
-Familiar runs in the menu bar (the system tray on Windows) as a magenta ring. Its menu listens for a request, turns always-on listening on or off, opens your settings or quits. If Familiar stops on an error, it shows the end of its log and where the whole log is.
+Familiar runs in the menu bar (the system tray on Windows) as a magenta ring. Its menu turns always-on listening on or off, opens your settings or quits. If Familiar stops on an error, it shows the end of its log and where the whole log is.
 
 ## Talk to it
 
-- Say "Hey Familiar, ..." with your request, or press **ctrl+shift+space** (or **Listen** in the menu) and speak. Familiar says "Okay", shows what it heard and gets to work.
-- A new request cuts off whatever Familiar was doing.
+- Hold **ctrl+shift+space** while you speak, and let go when you are done. Familiar says "Okay", shows what it heard and gets to work. Short answers such as "yes" count too.
+- Pressing it cuts off whatever Familiar was saying or doing.
 - Press **ctrl+shift+l** for always-on listening: Familiar hears everything said in the room and acts only on what is meant for it. When it is not sure, it stays quiet. Press it again to stop.
 - Press **F12** to stop Familiar at once, wherever you are.
 
-Familiar tells you what it understood before it starts, says what it finds as it goes, and marks the answer on screen: the place you asked about, or numbered steps. It asks before anything hard to undo, such as deleting, sending, paying or closing unsaved work.
+Familiar tells you what it understood before it starts, says what it finds as it goes, and marks the answer on screen: the place you asked about, or numbered steps. It takes the obvious next steps on its own, and asks before anything hard to undo that you did not ask for, such as deleting, sending, paying or closing unsaved work.
 
 `familiar log` follows what the agent is thinking and doing. The `familiar` command is inside the app, at `/Applications/Familiar.app/Contents/MacOS/familiar` on macOS, and in the install folder on Windows.
 

@@ -59,7 +59,7 @@ Models whose names end in `.en` understand only English; for another `language`,
 command = ["say", "-v", "Zoe"]
 ```
 
-Left empty, Familiar uses the system voice: `say` on macOS, System.Speech on Windows. `enabled = false` keeps Familiar silent; it still shows its answers on screen.
+Left empty, Familiar uses a female system voice: Samantha through `say` on macOS, Zira through System.Speech on Windows. `enabled = false` keeps Familiar silent; it still shows its answers on screen.
 
 ### Hotkeys and listening
 
