@@ -44,7 +44,7 @@ You need [Bun](https://bun.sh), CMake, Ninja and a C++23 compiler (Xcode on macO
 ```sh
 bun install
 bun run build                              # engine, whisper-cli and the familiar command, into build/
-bun tools/fetch-whisper.ts                 # the speech to text model, into models/
+bun tools/fetch-whisper.ts                 # the speech to text model, into build/models/
 bun run familiar start --listen --allow-input
 bun run test                               # end-to-end tests on saved screens and sounds
 bun run typecheck && bun run lint && bun run format:check

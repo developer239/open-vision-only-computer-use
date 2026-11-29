@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
+
+# The oldest macOS the app runs on, which tools/package.ts also declares.
+set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "")
+
 project(familiar LANGUAGES C CXX)
 
 if(APPLE)
@@ -37,9 +41,9 @@ FetchContent_Declare(robot
     GIT_TAG 7d371688dac7b292526bad994e7d8861c83bb96b
 )
 
-# whisper-cli is built here so the installer can ship speech to text. One static,
-# portable executable: no CPU-specific code, so a build made on a CI machine
-# runs on other CPUs, and no OpenMP, whose runtime is a separate library on both
+# whisper-cli is built here so the installer can ship speech to text. One static
+# executable: not tuned to the machine that builds it, so a CI build runs on other
+# CPUs (x86 code still uses AVX2, which tools/familiar.iss checks for), no OpenMP, whose runtime is a separate library on both
 # platforms. Metal stays on macOS, its shader library embedded in the binary.
 # Its tests, examples and server are off by default for a subproject, and only
 # the targets whisper-cli needs are built.

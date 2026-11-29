@@ -31,9 +31,15 @@ SDL_Process* createChild(const SDL_PropertiesID properties) {
   // the child, on top of whatever the user is doing. The child inherits a hidden
   // one, which the engine then lets go of, as capture cannot exclude a console
   // window.
+  // Allocating a console also points stderr at it, so the log the child should
+  // write to is put back first.
   const auto hasConsole = GetConsoleWindow() != nullptr;
+  const auto log = GetStdHandle(STD_ERROR_HANDLE);
 
-  if (!hasConsole && AllocConsole()) ShowWindow(GetConsoleWindow(), SW_HIDE);
+  if (!hasConsole && AllocConsole()) {
+    ShowWindow(GetConsoleWindow(), SW_HIDE);
+    SetStdHandle(STD_ERROR_HANDLE, log);
+  }
 
   const auto process = SDL_CreateProcessWithProperties(properties);
 

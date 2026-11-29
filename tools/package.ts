@@ -9,8 +9,10 @@ import { parseArgs } from 'node:util'
 import { version } from '../package.json'
 
 const BUILD = join(import.meta.dir, '../build')
-const MODEL = join(import.meta.dir, '../models/ggml-base.en.bin')
+const MODEL = join(BUILD, 'models/ggml-base.en.bin')
 const PROGRAMS = ['familiar-engine', 'familiar', 'whisper-cli']
+// CMakeLists.txt builds for this macOS and no older.
+const MINIMUM_MACOS = '14.0'
 
 const run = async (command: string[]): Promise<void> => {
   const exitCode = await Bun.spawn(command, { stdout: 'inherit', stderr: 'inherit' }).exited
@@ -37,7 +39,7 @@ const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>${MINIMUM_MACOS}</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Familiar listens for you to speak to it.</string>
 </dict>

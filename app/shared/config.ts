@@ -25,16 +25,8 @@ const LAST_PORT = 65_535
 
 export const BIN_DIRECTORY = IS_COMPILED ? dirname(process.execPath) : join(REPOSITORY, 'build')
 // What ships beside the programs, such as the speech model: Contents/Resources in a macOS app, the program folder
-// anywhere else a compiled build runs, and the repository in a checkout.
-const resourcesFolder = (): string => {
-  if (!IS_COMPILED) {
-    return REPOSITORY
-  }
-
-  return basename(dirname(BIN_DIRECTORY)) === 'Contents' ? join(BIN_DIRECTORY, '../Resources') : BIN_DIRECTORY
-}
-
-const RESOURCES = resourcesFolder()
+// anywhere else, which in a checkout is build/.
+const RESOURCES = basename(dirname(BIN_DIRECTORY)) === 'Contents' ? join(BIN_DIRECTORY, '../Resources') : BIN_DIRECTORY
 // Runs this command line app again, with other arguments.
 export const SELF = IS_COMPILED ? [process.execPath] : [process.execPath, Bun.main]
 export const TEMP_DIRECTORY = join(tmpdir(), 'familiar')

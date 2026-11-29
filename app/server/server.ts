@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { HOME, TEMP_DIRECTORY, USER_CONFIG, config, configTemplate } from '../shared/config'
 import type { Action, ILookResult, IReadResult, IRegion } from '../shared/protocol'
-import { AGENT_LOG, ask, currentTurnKind, noteSaid, startAgentStatus, stopAgent, turnStats, wake } from './agent'
+import { AGENT_LOG, ask, isLive, liveTurn, noteSaid, startAgentStatus, stopAgent, turnStats, wake } from './agent'
 import { receive } from './engine'
 import {
   type IMark,
@@ -31,7 +31,16 @@ import {
   setMonitor,
   stopCaptureWhenIdle,
 } from './screen'
-import { alwaysListening, hear, onHotkey, onMenu, setAlwaysListening, speak, speechGeneration } from './voice'
+import {
+  alwaysListening,
+  hear,
+  onHotkey,
+  onMenu,
+  setAlwaysListening,
+  speak,
+  speechGeneration,
+  stopVoice,
+} from './voice'
 
 type Args = Record<string, unknown>
 
@@ -65,14 +74,15 @@ const say = async ({ text, reflex }: Args): Promise<unknown> => {
     return show()
   }
 
+  // Only the turn that said it may speak it, and only while it has not been cut off.
+  const turn = liveTurn()
   const generation = speechGeneration()
-  const isSpoken = currentTurnKind() === 'voice' || currentTurnKind() === 'overheard'
 
   sayAsAgent(content)
   noteSaid()
   await show()
 
-  if (isSpoken) {
+  if (turn && (turn.kind === 'voice' || turn.kind === 'overheard') && isLive(turn.id)) {
     await speak(content, generation)
   }
 
@@ -183,6 +193,7 @@ const openSettings = (): void => {
 const stopEverything = (): void => {
   stopReflexes()
   stopAgent()
+  stopVoice()
 }
 
 mkdirSync(TEMP_DIRECTORY, { recursive: true })
@@ -191,7 +202,7 @@ writeFileSync(AGENT_LOG, '')
 void readMonitors().catch(console.error)
 stopCaptureWhenIdle(
   config.timing.captureIdleSeconds * MS_PER_SECOND,
-  () => currentTurnKind() !== undefined || reflexes.size > 0 || marks.size > 0
+  () => liveTurn() !== undefined || reflexes.size > 0 || marks.size > 0
 )
 startAgentStatus()
 

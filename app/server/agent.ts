@@ -47,7 +47,10 @@ let spoken: { goals: string[]; resolve: (reply: string) => void; reject: (error:
 let wasInterrupted = false
 const wakes = new Map<string, number>()
 const overheard: string[] = []
-let current: (ITurn & { process?: Bun.Subprocess; isInterrupted?: boolean }) | undefined
+let current: (ITurn & { id: number; process?: Bun.Subprocess; isInterrupted?: boolean }) | undefined
+let nextTurn = 1
+// While the user is about to speak, no turn starts, so nothing acts or talks over them.
+let isHeld = false
 let hasSession = false
 let lastWakeMs = 0
 let agentTurns = 0
@@ -58,7 +61,11 @@ let commandRepeats = 0
 let lastHeardFromAgentMs = 0
 let didSayThisTurn = false
 
-export const currentTurnKind = (): TurnKind | undefined => current?.kind
+// The turn that is running and has not been cut off, if any.
+export const liveTurn = (): { id: number; kind: TurnKind } | undefined =>
+  current && !current.isInterrupted ? { id: current.id, kind: current.kind } : undefined
+
+export const isLive = (id: number): boolean => liveTurn()?.id === id
 
 export const turnStats = (): object => ({
   agentTurns,
@@ -253,7 +260,7 @@ const takeOverheardTurn = (): ITurn => ({
 
 // One turn at a time: spoken requests, then typed ones, then what was overheard meanwhile, then wakes.
 const pump = async (): Promise<void> => {
-  if (current) {
+  if (current || isHeld) {
     return
   }
 
@@ -266,11 +273,14 @@ const pump = async (): Promise<void> => {
     return
   }
 
-  current = next ?? (isWakeDue ? takeWakeTurn() : undefined)
+  const turn = next ?? (isWakeDue ? takeWakeTurn() : undefined)
 
-  if (!current) {
+  if (!turn) {
     return
   }
+
+  current = { ...turn, id: nextTurn }
+  nextTurn += 1
 
   await runTurn(current).then(current.resolve, current.reject)
   current = undefined
@@ -292,9 +302,21 @@ export const interrupt = (): void => {
   }
 }
 
+// Cuts off the running turn and starts none until the user's request arrives or release is called.
+export const hold = (): void => {
+  interrupt()
+  isHeld = true
+}
+
+export const release = (): void => {
+  isHeld = false
+  void pump()
+}
+
 // Resolves with what to say aloud once the turn ends; a request that a later one joined resolves with nothing.
 export const request = (goal: string): Promise<string> => {
   interrupt()
+  isHeld = false
   spoken?.resolve('')
 
   const reply = new Promise<string>((resolve, reject) => {

@@ -14,6 +14,20 @@ OutputBaseFilename=Familiar-Setup
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\familiar-engine.exe
+MinVersion=10.0
+
+[Code]
+// whisper.cpp's CPU code is built for AVX2, which every processor Windows 11 supports has.
+function IsProcessorFeaturePresent(Feature: Integer): Boolean;
+  external 'IsProcessorFeaturePresent@kernel32.dll stdcall';
+
+function InitializeSetup(): Boolean;
+begin
+  // PF_AVX2_INSTRUCTIONS_AVAILABLE
+  Result := IsProcessorFeaturePresent(40);
+  if not Result then
+    MsgBox('Familiar needs a processor with AVX2, which this computer does not have.', mbError, MB_OK);
+end;
 
 [Files]
 Source: "{#Build}\familiar-engine.exe"; DestDir: "{app}"; Flags: ignoreversion

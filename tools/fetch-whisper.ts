@@ -1,7 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-const MODEL_DIRECTORY = 'models'
+// Beside the programs, where Familiar looks for its speech model.
+const MODEL_DIRECTORY = 'build/models'
 const name = process.argv[2] ?? 'ggml-base.en'
 
 await mkdir(MODEL_DIRECTORY, { recursive: true })

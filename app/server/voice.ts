@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises'
 import { HOME, childEnvironment, config, hotkeyKey } from '../shared/config'
-import { interrupt, logAgent, overhear, request } from './agent'
+import { hold, logAgent, overhear, release, request } from './agent'
 import { setMessage, show } from './overlay'
 
 const LISTENING_MS = 10_000
@@ -33,6 +33,7 @@ let speech: Promise<unknown> = Promise.resolve()
 // Speech queued before the latest interruption is skipped when its turn comes.
 let speechEpoch = 0
 let speaking: Bun.Subprocess | undefined
+let transcribing: Bun.Subprocess | undefined
 let isSpeaking = false
 let lastSpokeMs = 0
 let isTranscribing = false
@@ -56,9 +57,11 @@ const startListening = (): Promise<unknown> => {
   listeningUntilMs = Date.now() + LISTENING_MS
   setMessage(VOICE_MESSAGE, 'Listening...')
 
+  // Nothing was asked in time, so what was waiting may go on.
   setTimeout(() => {
     if (listeningUntilMs !== 0 && Date.now() >= listeningUntilMs) {
       stopListening()
+      release()
       void show()
     }
   }, LISTENING_MS)
@@ -68,8 +71,8 @@ const startListening = (): Promise<unknown> => {
 
 // The user is about to ask for something: Familiar stops talking and doing, and listens.
 const listenForRequest = (): Promise<unknown> => {
+  hold()
   stopSpeaking()
-  interrupt()
 
   return startListening()
 }
@@ -85,6 +88,7 @@ const speakNow = async (text: string, epoch: number): Promise<void> => {
 
   try {
     speaking = Bun.spawn(command, {
+      cwd: HOME,
       env: childEnvironment(),
       stdin: Buffer.from(text),
       stdout: 'ignore',
@@ -125,6 +129,8 @@ export const stopSpeaking = (): void => {
 }
 
 const actOnRequest = async (goal: string): Promise<void> => {
+  // Before anything waits, so the cut-off turn cannot speak or act meanwhile.
+  hold()
   stopSpeaking()
   stopListening()
   setMessage(VOICE_MESSAGE, `Heard: ${goal}`)
@@ -174,6 +180,9 @@ const transcribe = async (path: string): Promise<string> => {
     [...command, '-m', model, '-f', path, '-nt', '-np', '-l', language, '--prompt', HEARING_HINT],
     { cwd: HOME, env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
   )
+
+  transcribing = whisper
+
   const [text, errors] = await Promise.all([new Response(whisper.stdout).text(), new Response(whisper.stderr).text()])
   const exitCode = await whisper.exited
 
@@ -223,6 +232,12 @@ export const hear = (path: string): Promise<void> => {
   }
 
   return transcribeAndAct(path, isOwnVoice)
+}
+
+// Leaves nothing talking or transcribing behind when Familiar stops.
+export const stopVoice = (): void => {
+  stopSpeaking()
+  transcribing?.kill()
 }
 
 export const onMenu = (item: 'listen' | 'always-listening'): void => {
