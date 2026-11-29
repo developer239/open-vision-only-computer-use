@@ -104,3 +104,5 @@ export type EngineEvent =
   | { event: 'speech'; path: string }
   // Marks whose objects moved or were lost.
   | { event: 'tracks'; tracks: ITrackedMark[] }
+  // An entry picked in the tray menu.
+  | { event: 'menu'; item: 'listen' | 'always-listening' | 'settings' }
