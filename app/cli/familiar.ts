@@ -2,7 +2,7 @@ import { mkdirSync, openSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { type ISeen, loadReflex } from '../reflex/reflex'
 import { BIN_DIRECTORY, SELF, TEMP_DIRECTORY as DIRECTORY, config } from '../shared/config'
-import { type Action, type ILookResult, KEY } from '../shared/protocol'
+import { type Action, type ILookResult, type IRegion, KEY } from '../shared/protocol'
 import { HELP } from './help'
 
 const PORT = config.server.port
@@ -104,32 +104,37 @@ const fetchLook = async (result: unknown): Promise<unknown> => {
   return { ...look, path }
 }
 
+// Exactly x y w h, or the command's usage as the error.
+const region = (args: string[], usage: string): IRegion => {
+  const [x = NaN, y = NaN, width = NaN, height = NaN] = args.map(Number)
+
+  if (args.length !== REGION_NUMBERS || [x, y, width, height].some(Number.isNaN)) {
+    throw new Error(usage)
+  }
+
+  return { x, y, width, height }
+}
+
+// x y w h and then a label.
+const labelled = (args: string[], usage: string): IRegion & { label: string } => {
+  const label = args.slice(REGION_NUMBERS).join(' ')
+
+  if (!label) {
+    throw new Error(usage)
+  }
+
+  return { ...region(args.slice(0, REGION_NUMBERS), usage), label }
+}
+
 const look = async (args: string[]): Promise<unknown> => {
-  const hasGrid = args.includes('--grid')
-  const numbers = args.filter((arg) => arg !== '--grid').map(Number)
-  const [x, y, width, height] = numbers
+  const numbers = args.filter((arg) => arg !== '--grid')
+  const hasGrid = numbers.length < args.length
+  const usage = 'look takes x y w h, or nothing for the whole screen'
 
-  if (numbers.length === 0) {
-    return fetchLook(await call('look', { hasGrid }))
-  }
-
-  if (numbers.length !== 4 || numbers.some(Number.isNaN)) {
-    throw new Error('look takes x y w h, or nothing for the whole screen')
-  }
-
-  return fetchLook(await call('look', { hasGrid, region: { x, y, width, height } }))
+  return fetchLook(await call('look', { hasGrid, ...(numbers.length > 0 ? { region: region(numbers, usage) } : {}) }))
 }
 
-const mark = (args: string[]): Promise<unknown> => {
-  const [x, y, width, height] = args.slice(0, 4).map(Number)
-  const label = args.slice(4).join(' ')
-
-  if ([x, y, width, height].some((value) => value === undefined || Number.isNaN(value)) || !label) {
-    throw new Error('mark takes x y w h and a label')
-  }
-
-  return call('mark', { x, y, width, height, label })
-}
+const mark = (args: string[]): Promise<unknown> => call('mark', labelled(args, 'mark takes x y w h and a label'))
 
 const press = (combination = '', repeat = '1'): Promise<unknown> => {
   const count = Number(repeat)
@@ -164,41 +169,24 @@ const ask = async (goal: string): Promise<string> => {
   return reply
 }
 
-const read = (args: string[]): Promise<unknown> => {
-  const [x, y, width, height] = args.map(Number)
-
-  if (args.length !== REGION_NUMBERS || args.some((arg) => Number.isNaN(Number(arg)))) {
-    throw new Error('read takes x y w h')
-  }
-
-  return call('read', { regions: { region: { x, y, width, height } } })
-}
+const read = (args: string[]): Promise<unknown> =>
+  call('read', { regions: { region: region(args, 'read takes x y w h') } })
 
 const monitor = ([name, ...numbers]: string[]): Promise<unknown> => {
-  if (name && numbers[0] === 'stop') {
-    return call('monitor', { name })
+  const usage = 'monitor takes a name and x y w h, or a name and stop'
+
+  if (!name) {
+    throw new Error(usage)
   }
 
-  const [x, y, width, height] = numbers.map(Number)
-
-  if (!name || numbers.length !== REGION_NUMBERS || numbers.some((number) => Number.isNaN(Number(number)))) {
-    throw new Error('monitor takes a name and x y w h, or a name and stop')
-  }
-
-  return call('monitor', { name, region: { x, y, width, height } })
+  return call('monitor', numbers[0] === 'stop' ? { name } : { name, region: region(numbers, usage) })
 }
 
 const tap = (args: string[]): Promise<unknown> => {
   const isRight = args[0] === '--right'
-  const rest = isRight ? args.slice(1) : args
-  const [x, y, width, height] = rest.slice(0, REGION_NUMBERS).map(Number)
-  const label = rest.slice(REGION_NUMBERS).join(' ')
+  const place = labelled(isRight ? args.slice(1) : args, 'tap takes x y w h and a label, optionally after --right')
 
-  if ([x, y, width, height].some((value) => value === undefined || Number.isNaN(value)) || !label) {
-    throw new Error('tap takes x y w h and a label, optionally after --right')
-  }
-
-  return call('tap', { x, y, width, height, label, ...(isRight ? { button: 'right' } : {}) })
+  return call('tap', { ...place, ...(isRight ? { button: 'right' } : {}) })
 }
 
 // Runs until the engine stops or the user does.
