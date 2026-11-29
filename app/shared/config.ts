@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import DEFAULTS from '../defaults/config.toml' with { type: 'text' }
 import PERSONALITY from '../defaults/personality.md' with { type: 'text' }
 import { KEY } from './protocol'
@@ -20,10 +20,21 @@ type Section = Record<string, unknown>
 const IS_COMPILED = /[\\/](?:\$bunfs|~BUN)[\\/]/u.test(import.meta.dir)
 const REPOSITORY = join(import.meta.dir, '../..')
 const HOTKEY_PREFIX = 'ctrl+shift+'
+// TCP's port numbers, without 0, which would make the server pick one the CLI cannot know.
+const LAST_PORT = 65_535
 
 export const BIN_DIRECTORY = IS_COMPILED ? dirname(process.execPath) : join(REPOSITORY, 'build')
-// What a release ships beside its programs, such as the speech model.
-const RESOURCES = IS_COMPILED && process.platform === 'darwin' ? join(BIN_DIRECTORY, '../Resources') : REPOSITORY
+// What ships beside the programs, such as the speech model: Contents/Resources in a macOS app, the program folder
+// anywhere else a compiled build runs, and the repository in a checkout.
+const resourcesFolder = (): string => {
+  if (!IS_COMPILED) {
+    return REPOSITORY
+  }
+
+  return basename(dirname(BIN_DIRECTORY)) === 'Contents' ? join(BIN_DIRECTORY, '../Resources') : BIN_DIRECTORY
+}
+
+const RESOURCES = resourcesFolder()
 // Runs this command line app again, with other arguments.
 export const SELF = IS_COMPILED ? [process.execPath] : [process.execPath, Bun.main]
 export const TEMP_DIRECTORY = join(tmpdir(), 'familiar')
@@ -81,14 +92,33 @@ const merge = (defaults: Record<string, Section>, overrides: Record<string, unkn
     })
   )
 
-export const hotkeyKey = (hotkey: string): number => {
-  const key = hotkey.startsWith(HOTKEY_PREFIX) ? KEY[hotkey.slice(HOTKEY_PREFIX.length).toUpperCase()] : undefined
+// The engine reports a key pressed while Ctrl and Shift are held, so those two cannot be the key itself.
+const HOTKEY_KEYS = Object.keys(KEY).filter((name) => name !== 'CTRL' && name !== 'SHIFT')
 
-  if (key === undefined) {
-    throw new Error(`Hotkey '${hotkey}' must be ctrl+shift+ and one of: ${Object.keys(KEY).join(' ').toLowerCase()}`)
+export const hotkeyKey = (hotkey: string): number => {
+  const name = hotkey.startsWith(HOTKEY_PREFIX) ? hotkey.slice(HOTKEY_PREFIX.length).toUpperCase() : ''
+
+  if (!HOTKEY_KEYS.includes(name)) {
+    throw new Error(`Hotkey '${hotkey}' must be ctrl+shift+ and one of: ${HOTKEY_KEYS.join(' ').toLowerCase()}`)
   }
 
-  return key
+  return KEY[name] ?? 0
+}
+
+const validate = ({ timing, server, hotkeys }: IConfig): void => {
+  for (const [key, seconds] of Object.entries(timing)) {
+    if (!Number.isFinite(seconds) || seconds < 0) {
+      throw new Error(`${USER_CONFIG}: timing.${key} must be a number of seconds from 0`)
+    }
+  }
+
+  if (!Number.isInteger(server.port) || server.port < 1 || server.port > LAST_PORT) {
+    throw new Error(`${USER_CONFIG}: server.port must be a whole number from 1 to ${LAST_PORT}`)
+  }
+
+  if (hotkeyKey(hotkeys.listen) === hotkeyKey(hotkeys.alwaysListening)) {
+    throw new Error(`${USER_CONFIG}: hotkeys.listen and hotkeys.alwaysListening must be different keys`)
+  }
 }
 
 const loadConfig = (): IConfig => {
@@ -111,8 +141,7 @@ const loadConfig = (): IConfig => {
     config.agent.personality = resolve(HOME, config.agent.personality)
   }
 
-  hotkeyKey(config.hotkeys.listen)
-  hotkeyKey(config.hotkeys.alwaysListening)
+  validate(config)
 
   return config
 }
@@ -157,7 +186,12 @@ let childEnv: Record<string, string | undefined> | undefined
 export const childEnvironment = (): Record<string, string | undefined> => {
   const key = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
 
-  childEnv ??= { ...process.env, [key]: [BIN_DIRECTORY, userPath(key)].filter(Boolean).join(delimiter) }
+  // The resolved folder, as the agent runs elsewhere and a relative one would point somewhere else for it.
+  childEnv ??= {
+    ...process.env,
+    FAMILIAR_HOME: HOME,
+    [key]: [BIN_DIRECTORY, userPath(key)].filter(Boolean).join(delimiter),
+  }
 
   return childEnv
 }

@@ -31,7 +31,7 @@ import {
   setMonitor,
   stopCaptureWhenIdle,
 } from './screen'
-import { alwaysListening, hear, onHotkey, setAlwaysListening, speak } from './voice'
+import { alwaysListening, hear, onHotkey, setAlwaysListening, speak, speechGeneration } from './voice'
 
 type Args = Record<string, unknown>
 
@@ -65,12 +65,15 @@ const say = async ({ text, reflex }: Args): Promise<unknown> => {
     return show()
   }
 
+  const generation = speechGeneration()
+  const isSpoken = currentTurnKind() === 'voice' || currentTurnKind() === 'overheard'
+
   sayAsAgent(content)
   noteSaid()
   await show()
 
-  if (currentTurnKind() === 'voice' || currentTurnKind() === 'overheard') {
-    await speak(content)
+  if (isSpoken) {
+    await speak(content, generation)
   }
 
   return {}

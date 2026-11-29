@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises'
-import { childEnvironment, config, hotkeyKey } from '../shared/config'
-import { logAgent, overhear, request } from './agent'
+import { HOME, childEnvironment, config, hotkeyKey } from '../shared/config'
+import { interrupt, logAgent, overhear, request } from './agent'
 import { setMessage, show } from './overlay'
 
 const LISTENING_MS = 10_000
@@ -66,6 +66,14 @@ const startListening = (): Promise<unknown> => {
   return show()
 }
 
+// The user is about to ask for something: Familiar stops talking and doing, and listens.
+const listenForRequest = (): Promise<unknown> => {
+  stopSpeaking()
+  interrupt()
+
+  return startListening()
+}
+
 const speakNow = async (text: string, epoch: number): Promise<void> => {
   if (epoch !== speechEpoch) {
     return
@@ -94,13 +102,16 @@ const speakNow = async (text: string, epoch: number): Promise<void> => {
   }
 }
 
+// Which speech is still wanted: whatever was asked for before the latest cut-off is not.
+export const speechGeneration = (): number => speechEpoch
+
 // One at a time and in order. Resolves once this text has been spoken, or cut off.
-export const speak = (text: string): Promise<void> => {
+export const speak = (text: string, epoch = speechEpoch): Promise<void> => {
   if (!config.speaking.enabled) {
     return Promise.resolve()
   }
 
-  const spoken = speech.then(() => speakNow(text, speechEpoch))
+  const spoken = speech.then(() => speakNow(text, epoch))
 
   speech = spoken.catch(() => undefined)
 
@@ -114,6 +125,7 @@ export const stopSpeaking = (): void => {
 }
 
 const actOnRequest = async (goal: string): Promise<void> => {
+  stopSpeaking()
   stopListening()
   setMessage(VOICE_MESSAGE, `Heard: ${goal}`)
   void speak(ACKNOWLEDGEMENT).catch(console.error)
@@ -139,11 +151,9 @@ const actOnSpeech = (heard: string, isOwnVoice: boolean): Promise<void> => {
   }
 
   if (wakePhrase) {
-    stopSpeaking()
-
     const goal = heard.slice(wakePhrase.index + wakePhrase[0].length).trim()
 
-    return goal ? actOnRequest(goal) : startListening().then(() => undefined)
+    return goal ? actOnRequest(goal) : listenForRequest().then(() => undefined)
   }
 
   // Without the wake phrase, short fragments are far more often noise than a request.
@@ -162,7 +172,7 @@ const transcribe = async (path: string): Promise<string> => {
   const { command, model, language } = config.hearing
   const whisper = Bun.spawn(
     [...command, '-m', model, '-f', path, '-nt', '-np', '-l', language, '--prompt', HEARING_HINT],
-    { env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
+    { cwd: HOME, env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
   )
   const [text, errors] = await Promise.all([new Response(whisper.stdout).text(), new Response(whisper.stderr).text()])
   const exitCode = await whisper.exited
@@ -217,8 +227,7 @@ export const hear = (path: string): Promise<void> => {
 
 export const onHotkey = (key: number): void => {
   if (key === LISTEN_KEY) {
-    stopSpeaking()
-    void startListening()
+    void listenForRequest()
   } else if (key === ALWAYS_LISTENING_KEY) {
     void setAlwaysListening(!isAlwaysListening)
   }

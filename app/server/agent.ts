@@ -41,8 +41,10 @@ const REPEATS_TO_SEEM_STUCK = 3
 const SYSTEM_PROMPT = `${readPersonality()}\n\n# Your commands\n\nFamiliar is already started.\n\n${HELP}`
 
 const sessionId = crypto.randomUUID()
-// Requests wait in order; voice ones go first.
-const queue: ITurn[] = []
+const asks: ITurn[] = []
+// Spoken requests not started yet. They become one turn, in the order they were said, as each cut off the one before.
+let spoken: { goals: string[]; resolve: (reply: string) => void; reject: (error: Error) => void } | undefined
+let wasInterrupted = false
 const wakes = new Map<string, number>()
 const overheard: string[] = []
 let current: (ITurn & { process?: Bun.Subprocess; isInterrupted?: boolean }) | undefined
@@ -227,6 +229,21 @@ const takeWakeTurn = (): ITurn => {
   }
 }
 
+const takeSpokenTurn = (): ITurn | undefined => {
+  if (!spoken) {
+    return undefined
+  }
+
+  const { goals, resolve, reject } = spoken
+  const prompt = `${wasInterrupted ? 'You were interrupted. ' : ''}The user said to you: ${goals.join('\n')}`
+
+  spoken = undefined
+  wasInterrupted = false
+
+  // What to say aloud at the end: the reply, unless the agent already spoke.
+  return { kind: 'voice', prompt, resolve: (reply) => resolve(didSayThisTurn ? '' : reply), reject }
+}
+
 const takeOverheardTurn = (): ITurn => ({
   kind: 'overheard',
   prompt: `Heard nearby, maybe not meant for you:\n${overheard.splice(0).join('\n')}`,
@@ -234,7 +251,7 @@ const takeOverheardTurn = (): ITurn => ({
   reject: console.error,
 })
 
-// One turn at a time: requests first, then what was overheard meanwhile as one turn, then wakes as one turn.
+// One turn at a time: spoken requests, then typed ones, then what was overheard meanwhile, then wakes.
 const pump = async (): Promise<void> => {
   if (current) {
     return
@@ -242,7 +259,7 @@ const pump = async (): Promise<void> => {
 
   const untilWakeMs = lastWakeMs + config.timing.wakeCooldownSeconds * MS_PER_SECOND - Date.now()
   const isWakeDue = wakes.size > 0 && untilWakeMs <= 0
-  const next = queue.shift() ?? (overheard.length > 0 ? takeOverheardTurn() : undefined)
+  const next = takeSpokenTurn() ?? asks.shift() ?? (overheard.length > 0 ? takeOverheardTurn() : undefined)
 
   if (!next && wakes.size > 0 && !isWakeDue) {
     setTimeout(() => void pump(), untilWakeMs)
@@ -262,27 +279,27 @@ const pump = async (): Promise<void> => {
 
 export const ask = (goal: string): Promise<string> =>
   new Promise((resolve, reject) => {
-    queue.push({ kind: 'ask', prompt: goal, resolve, reject })
+    asks.push({ kind: 'ask', prompt: goal, resolve, reject })
     void pump()
   })
 
-// Speaking to Familiar cuts off whatever it is doing, as a person would expect. Resolves with what to say aloud
-// at the end, which is the reply unless the agent already spoke.
-export const request = (goal: string): Promise<string> => {
-  const isInterrupting = current !== undefined
-  const reply = new Promise<string>((resolve, reject) => {
-    queue.unshift({
-      kind: 'voice',
-      prompt: `${isInterrupting ? 'You were interrupted. ' : ''}The user said to you: ${goal}`,
-      resolve: (text) => resolve(didSayThisTurn ? '' : text),
-      reject,
-    })
-  })
-
-  if (current) {
+// The user speaking to Familiar cuts off whatever it is doing, as a person would expect.
+export const interrupt = (): void => {
+  if (current && !current.isInterrupted) {
     current.isInterrupted = true
     current.process?.kill()
+    wasInterrupted = true
   }
+}
+
+// Resolves with what to say aloud once the turn ends; a request that a later one joined resolves with nothing.
+export const request = (goal: string): Promise<string> => {
+  interrupt()
+  spoken?.resolve('')
+
+  const reply = new Promise<string>((resolve, reject) => {
+    spoken = { goals: [...(spoken?.goals ?? []), goal], resolve, reject }
+  })
 
   void pump()
 
