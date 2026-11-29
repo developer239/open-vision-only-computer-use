@@ -1,6 +1,14 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { HOME, TEMP_DIRECTORY, TURN_HEADER, USER_CONFIG, config, configTemplate } from '../shared/config'
+import {
+  HOME,
+  TEMP_DIRECTORY,
+  TURN_HEADER,
+  USER_CONFIG,
+  childEnvironment,
+  config,
+  configTemplate,
+} from '../shared/config'
 import type { Action, ILookResult, IReadResult, IRegion } from '../shared/protocol'
 import { AGENT_LOG, ask, isLive, liveTurn, noteSaid, startAgentStatus, stopAgent, turnStats, wake } from './agent'
 import { receive } from './engine'
@@ -198,8 +206,36 @@ const stopEverything = (): void => {
   stopVoice()
 }
 
+// Every turn runs Claude Code, so Familiar refuses to start without it, instead of failing at the first request.
+// claude auth status exits with 1 when nobody is signed in (https://code.claude.com/docs/en/cli-reference).
+const checkAgent = (): void => {
+  const [program] = config.agent.command
+  let status: Bun.SyncSubprocess | undefined
+
+  try {
+    status = Bun.spawnSync([...config.agent.command, 'auth', 'status'], {
+      cwd: HOME,
+      env: childEnvironment(),
+      stdout: 'ignore',
+      stderr: 'ignore',
+      windowsHide: true,
+    })
+  } catch {
+    console.error(
+      `Familiar needs Claude Code, and cannot find '${program}'. Install it from https://code.claude.com/docs/en/setup, then open Familiar again.`
+    )
+    process.exit(2)
+  }
+
+  if (status.exitCode !== 0) {
+    console.error(`Claude Code is not signed in. Run '${program} auth login' in a terminal, then open Familiar again.`)
+    process.exit(2)
+  }
+}
+
 mkdirSync(TEMP_DIRECTORY, { recursive: true })
 mkdirSync(HOME, { recursive: true })
+checkAgent()
 writeFileSync(AGENT_LOG, '')
 void readMonitors().catch(console.error)
 stopCaptureWhenIdle(

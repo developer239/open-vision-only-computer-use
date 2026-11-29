@@ -32,6 +32,18 @@ interface IAgentEvent {
 }
 
 export const AGENT_LOG = join(TEMP_DIRECTORY, 'agent.log')
+// Claude Code's Bash tool needs Git Bash on Windows, which most people do not have, and its PowerShell tool needs
+// nothing (https://code.claude.com/docs/en/setup).
+const SHELL_TOOLS = process.platform === 'win32' ? ['Bash', 'PowerShell'] : ['Bash']
+const FILE_TOOLS = ['Read', 'Write', 'Edit', 'WebSearch']
+
+// A turn the user cut off, which is not a failure to report.
+export class TurnInterrupted extends Error {
+  constructor() {
+    super('Interrupted by a new request from the user')
+  }
+}
+
 const MS_PER_SECOND = 1000
 const LOGGED_RESULT_CHARACTERS = 300
 const STATUS_MESSAGE = 'status'
@@ -188,9 +200,9 @@ const runTurn = async (turn: ITurn): Promise<string> => {
       '--append-system-prompt',
       SYSTEM_PROMPT,
       '--tools',
-      'Bash,Read,Write,Edit,WebSearch',
+      [...SHELL_TOOLS, ...FILE_TOOLS].join(','),
       '--allowedTools',
-      'Bash(familiar *) Read Write Edit WebSearch',
+      [...SHELL_TOOLS.map((tool) => `${tool}(familiar *)`), ...FILE_TOOLS].join(' '),
       // The agent needs Familiar's instructions and tools, not the settings or MCP servers of whoever runs it.
       '--setting-sources',
       '',
@@ -218,7 +230,7 @@ const runTurn = async (turn: ITurn): Promise<string> => {
   const exitCode = await child.exited
 
   if (current?.isInterrupted) {
-    throw new Error('Interrupted by a new request from the user')
+    throw new TurnInterrupted()
   }
 
   if (exitCode !== 0) {

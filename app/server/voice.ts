@@ -1,6 +1,6 @@
 import { unlink } from 'node:fs/promises'
 import { HOME, childEnvironment, config, hotkeyKey } from '../shared/config'
-import { hold, logAgent, overhear, release, request } from './agent'
+import { TurnInterrupted, hold, logAgent, overhear, release, request } from './agent'
 import { send } from './engine'
 import { setMessage, show } from './overlay'
 
@@ -129,7 +129,17 @@ const actOnRequest = async (goal: string): Promise<void> => {
   void show()
 
   // An agent that never used say would otherwise leave the user waiting in silence.
-  const text = await reply
+  const text = await reply.catch((error: unknown) => {
+    logAgent(`[voice] ${(error as Error).message}`)
+
+    // The request that cut it off has the screen and the voice now.
+    if (!(error instanceof TurnInterrupted)) {
+      setMessage(VOICE_MESSAGE, `Could not finish: ${(error as Error).message}`)
+      void show()
+    }
+
+    return ''
+  })
 
   if (text) {
     await speak(text)

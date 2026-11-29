@@ -7,8 +7,9 @@ AppPublisher=Michal Jarnot
 DefaultDirName={autopf}\Familiar
 DefaultGroupName=Familiar
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+; x64 Windows only: whisper-cli is untested under ARM64 emulation.
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 OutputDir={#Build}
 OutputBaseFilename=Familiar-Setup
 Compression=lzma2

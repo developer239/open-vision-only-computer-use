@@ -160,6 +160,8 @@ export const configTemplate = (): string =>
 export const readPersonality = (): string =>
   config.agent.personality ? readFileSync(config.agent.personality, 'utf8') : PERSONALITY
 
+const PATH_MARKER = '<familiar-path>'
+
 // An app opened from the Finder gets a bare PATH, without where people install claude and the like, so a release
 // on macOS takes the PATH their login shell sets up.
 const userPath = (key: string): string | undefined => {
@@ -171,13 +173,19 @@ const userPath = (key: string): string | undefined => {
     throw new Error('SHELL is not set, so Familiar cannot find the programs installed for you')
   }
 
-  const shell = Bun.spawnSync([process.env.SHELL, '-l', '-c', 'printf %s "$PATH"'], { stderr: 'inherit' })
+  // Interactive as well, because zsh reads ~/.zshrc only then, and that is where Claude Code's install guide puts its
+  // folder. The markers keep out whatever the shell's startup files print.
+  const shell = Bun.spawnSync(
+    [process.env.SHELL, '-l', '-i', '-c', `printf '${PATH_MARKER}%s${PATH_MARKER}' "$PATH"`],
+    { stdin: 'ignore', stderr: 'ignore' }
+  )
+  const path = shell.stdout.toString().split(PATH_MARKER)[1]
 
-  if (shell.exitCode !== 0) {
-    throw new Error(`${process.env.SHELL} -l exited with code ${shell.exitCode} while reading your PATH`)
+  if (shell.exitCode !== 0 || path === undefined) {
+    throw new Error(`${process.env.SHELL} exited with code ${shell.exitCode} without printing your PATH`)
   }
 
-  return shell.stdout.toString()
+  return path
 }
 
 let childEnv: Record<string, string | undefined> | undefined

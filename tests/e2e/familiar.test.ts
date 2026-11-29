@@ -30,8 +30,10 @@ const WAV_HEADER_BYTES = 44
 const WAV_BYTES_PER_SECOND = 32_000
 // Long enough for the speech detector to end one utterance before the next starts.
 const SILENCE_SECONDS = 2
-// Every test runs Familiar on its own port and folder, silent unless a test gives it a voice.
-const BASE_CONFIG = { server: { port: 47712 }, speaking: { enabled: false } }
+// Every test runs Familiar on its own port and folder, silent unless a test gives it a voice, with the fake agent,
+// as CI has no Claude Code.
+const FAKE_AGENT = [process.execPath, 'run', join(FIXTURES, 'fake-agent.ts')]
+const BASE_CONFIG = { server: { port: 47712 }, speaking: { enabled: false }, agent: { command: FAKE_AGENT } }
 let env: Record<string, string | undefined> = {}
 let config: Record<string, Record<string, unknown>> = {}
 
@@ -156,7 +158,6 @@ const useFakeAgent = async (): Promise<string> => {
 
   env = { ...env, FAKE_AGENT_LOG: agentLog, FAKE_AGENT_CLI: CLI }
   await configure({
-    agent: { command: [process.execPath, 'run', join(FIXTURES, 'fake-agent.ts')] },
     timing: { wakeCooldownSeconds: 0.1 },
   })
 

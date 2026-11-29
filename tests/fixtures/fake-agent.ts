@@ -1,5 +1,10 @@
 import { appendFileSync } from 'node:fs'
 
+// Familiar checks that the agent is signed in before it starts.
+if (process.argv.slice(2).join(' ') === 'auth status') {
+  process.exit(0)
+}
+
 const TURN_MS = Number(process.env.FAKE_AGENT_TURN_MS ?? 300)
 const REPEATED_COMMANDS = Number(process.env.FAKE_AGENT_REPEATS ?? 0)
 // Texts to show with familiar say, separated by |, each returning before the next.
