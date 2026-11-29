@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { HOME, TEMP_DIRECTORY, USER_CONFIG, config, configTemplate } from '../shared/config'
+import { HOME, TEMP_DIRECTORY, TURN_HEADER, USER_CONFIG, config, configTemplate } from '../shared/config'
 import type { Action, ILookResult, IReadResult, IRegion } from '../shared/protocol'
 import { AGENT_LOG, ask, isLive, liveTurn, noteSaid, startAgentStatus, stopAgent, turnStats, wake } from './agent'
 import { receive } from './engine'
@@ -61,7 +61,7 @@ const click = (mark: IMark, button = 'left'): Promise<unknown> => {
 
 // What the agent says during a spoken turn waits until it has been heard, so the screen, the voice and the agent
 // stay together instead of the agent running ahead of a growing queue of speech.
-const say = async ({ text, reflex }: Args): Promise<unknown> => {
+const say = async ({ text, reflex, turn }: Args): Promise<unknown> => {
   const content = text as string
 
   if (reflex !== undefined) {
@@ -74,15 +74,16 @@ const say = async ({ text, reflex }: Args): Promise<unknown> => {
     return show()
   }
 
-  // Only the turn that said it may speak it, and only while it has not been cut off.
-  const turn = liveTurn()
+  // Only a spoken turn speaks, and only while it has not been cut off.
+  const id = Number(turn)
+  const kind = liveTurn()?.kind
   const generation = speechGeneration()
 
   sayAsAgent(content)
   noteSaid()
   await show()
 
-  if (turn && (turn.kind === 'voice' || turn.kind === 'overheard') && isLive(turn.id)) {
+  if ((kind === 'voice' || kind === 'overheard') && isLive(id)) {
     await speak(content, generation)
   }
 
@@ -239,8 +240,14 @@ Bun.serve({
       return Response.json({ error: `Unknown command '${name}'` }, { status: 400 })
     }
 
+    const turn = request.headers.get(TURN_HEADER)
+
+    if (turn !== null && !isLive(Number(turn))) {
+      return Response.json({ error: 'This turn was cut off by a newer request from the user' }, { status: 400 })
+    }
+
     try {
-      const result = (await command((await request.json()) as Args)) as object
+      const result = (await command({ ...((await request.json()) as Args), turn: turn ?? undefined })) as object
 
       // Every answer carries what is being watched, so an agent never spends a step asking.
       return Response.json({

@@ -1,7 +1,7 @@
 import { mkdirSync, openSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { type ISeen, loadReflex } from '../reflex/reflex'
-import { BIN_DIRECTORY, SELF, TEMP_DIRECTORY as DIRECTORY, config } from '../shared/config'
+import { BIN_DIRECTORY, SELF, TEMP_DIRECTORY as DIRECTORY, TURN_HEADER, config } from '../shared/config'
 import { type Action, type ILookResult, type IRegion, KEY } from '../shared/protocol'
 import { HELP } from './help'
 
@@ -19,6 +19,8 @@ const call = async (name: string, args: unknown = {}): Promise<unknown> => {
   const response = await fetch(`http://127.0.0.1:${PORT}/${name}`, {
     method: 'POST',
     body: JSON.stringify(args),
+    // Set for the agent's own commands, so Familiar knows which turn sent them.
+    headers: process.env.FAMILIAR_TURN ? { [TURN_HEADER]: process.env.FAMILIAR_TURN } : {},
     timeout: false,
   })
   const result = (await response.json()) as { error?: string }

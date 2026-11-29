@@ -199,7 +199,15 @@ const runTurn = async (turn: ITurn): Promise<string> => {
       'stream-json',
       '--verbose',
     ],
-    { cwd: HOME, env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'inherit', windowsHide: true }
+    // The commands the agent runs carry its turn, so a turn that was cut off can no longer act or speak.
+    {
+      cwd: HOME,
+      env: { ...childEnvironment(), FAMILIAR_TURN: String(current?.id) },
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'inherit',
+      windowsHide: true,
+    }
   )
 
   if (current) {

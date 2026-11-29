@@ -30,6 +30,8 @@ const RESOURCES = basename(dirname(BIN_DIRECTORY)) === 'Contents' ? join(BIN_DIR
 // Runs this command line app again, with other arguments.
 export const SELF = IS_COMPILED ? [process.execPath] : [process.execPath, Bun.main]
 export const TEMP_DIRECTORY = join(tmpdir(), 'familiar')
+// Names the agent turn that sent a command.
+export const TURN_HEADER = 'familiar-turn'
 
 const userFolder = (): string => {
   if (process.env.FAMILIAR_HOME) {

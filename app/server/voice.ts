@@ -129,19 +129,20 @@ export const stopSpeaking = (): void => {
 }
 
 const actOnRequest = async (goal: string): Promise<void> => {
-  // Before anything waits, so the cut-off turn cannot speak or act meanwhile.
-  hold()
+  // Queued before anything waits, so nothing older can start or speak in between.
+  const reply = request(goal)
+
   stopSpeaking()
   stopListening()
   setMessage(VOICE_MESSAGE, `Heard: ${goal}`)
   void speak(ACKNOWLEDGEMENT).catch(console.error)
-  await show()
+  void show()
 
   // An agent that never used say would otherwise leave the user waiting in silence.
-  const reply = await request(goal)
+  const text = await reply
 
-  if (reply) {
-    await speak(reply)
+  if (text) {
+    await speak(text)
   }
 }
 
