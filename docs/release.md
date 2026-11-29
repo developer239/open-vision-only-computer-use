@@ -45,4 +45,13 @@ This writes `build/Vision-Setup.exe`. The installer installs for the current use
 
 Pushing a `v*` tag runs the [Release workflow](../.github/workflows/release.yml): it builds both installers and publishes them as a GitHub release with generated notes. Running the workflow by hand from GitHub Actions builds the same installers and keeps them as workflow artifacts instead.
 
-CI has no signing identity, so its macOS installer is signed ad hoc, and every user has to allow it in System Settings before it runs.
+CI signs the macOS installer with the Developer ID and notarizes it, from these repository secrets:
+
+| Secret                                 | What it holds                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `MACOS_CERTIFICATE`                    | The Developer ID Application certificate, its private key and Apple's Developer ID G2 intermediate, as a base64 `.p12` |
+| `MACOS_CERTIFICATE_PASSWORD`           | The `.p12` password                                                                                                    |
+| `APPLE_API_KEY`                        | An App Store Connect API key (`.p8`) that may notarize                                                                 |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | That key's ID and issuer ID                                                                                            |
+
+The Windows installer is not code-signed, so Windows shows a SmartScreen warning before it runs.

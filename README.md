@@ -16,7 +16,7 @@ You need Claude Code installed and signed in, so `claude` works in a terminal, a
 
 1. Install [Claude Code](https://claude.com/claude-code) and sign in.
 2. Get `Vision.dmg` (macOS) or `Vision-Setup.exe` (Windows) from the [releases](https://github.com/developer239/open-vision-only-computer-use/releases) once one is published, or [build it](docs/release.md).
-3. On macOS, drag Vision to Applications and open it. Allow the microphone, Screen Recording, Accessibility and Input Monitoring when macOS asks, then open Vision again. A build signed ad hoc, which is what CI makes, opens only after you allow it in System Settings.
+3. On macOS, drag Vision to Applications and open it. Allow the microphone, Screen Recording, Accessibility and Input Monitoring when macOS asks, then open Vision again. A build you sign ad hoc yourself opens only after you allow it in System Settings.
 4. On Windows, run `Vision-Setup.exe`. It installs for your user, can start Vision when you sign in, and needs no screen or input permissions.
 
 Vision runs in the menu bar (the system tray on Windows) as a magenta ring. Its menu turns always-on listening on or off, opens your settings or quits. If Vision stops on an error, it shows the end of its log and where the whole log is.
