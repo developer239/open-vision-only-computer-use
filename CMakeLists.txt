@@ -32,7 +32,7 @@ FetchContent_Declare(robot
 )
 FetchContent_MakeAvailable(SDL3 json robot)
 
-add_executable(familiar
+add_executable(familiar-engine
     app/engine/src/main.cpp
     app/engine/src/Frame.cpp
     app/engine/src/Input.cpp
@@ -44,17 +44,17 @@ add_executable(familiar
 )
 
 if(APPLE)
-    target_sources(familiar PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm)
-    target_link_libraries(familiar PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision")
+    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.mac.mm app/engine/src/Frame.mac.mm app/engine/src/Ocr.mac.mm)
+    target_link_libraries(familiar-engine PRIVATE "-framework AppKit" "-framework CoreVideo" "-framework CoreGraphics" "-framework Vision")
 elseif(WIN32)
-    target_sources(familiar PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp app/engine/src/Ocr.win.cpp)
+    target_sources(familiar-engine PRIVATE app/engine/src/OverlayWindow.win.cpp app/engine/src/Frame.win.cpp app/engine/src/Ocr.win.cpp)
 else()
     message(FATAL_ERROR "Familiar supports macOS and Windows")
 endif()
 
-target_compile_options(familiar PRIVATE
+target_compile_options(familiar-engine PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/W4 /utf-8>
     $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>
 )
-target_link_libraries(familiar PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
+target_link_libraries(familiar-engine PRIVATE SDL3::SDL3 nlohmann_json::nlohmann_json robot::robot)
 

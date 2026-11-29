@@ -11,9 +11,9 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            engine: build/familiar
+            engine: build/familiar-engine
           - os: windows-latest
-            engine: build/familiar.exe
+            engine: build/familiar-engine.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

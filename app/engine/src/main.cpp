@@ -38,7 +38,7 @@ constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
 constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 
 constexpr std::string_view kUsage =
-    "Usage: familiar [options] -- <command> [args...]\n"
+    "Usage: familiar-engine [options] -- <command> [args...]\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
     "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
     "change image every 2 seconds\n"
