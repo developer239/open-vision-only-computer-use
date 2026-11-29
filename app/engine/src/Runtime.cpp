@@ -25,11 +25,12 @@ constexpr auto kPipePollInterval = std::chrono::milliseconds(1);
 constexpr std::size_t kReadChunkBytes = 4096;
 constexpr auto kExitGracePeriod = std::chrono::seconds(2);
 
-// A detached engine has no console, so Windows would open a visible one for the
-// child, on top of whatever the user is doing. The child inherits a hidden one,
-// which the engine then lets go of, as capture cannot exclude a console window.
-#ifdef _WIN32
 SDL_Process* createChild(const SDL_PropertiesID properties) {
+#ifdef _WIN32
+  // A detached engine has no console, so Windows would open a visible one for
+  // the child, on top of whatever the user is doing. The child inherits a hidden
+  // one, which the engine then lets go of, as capture cannot exclude a console
+  // window.
   const auto hasConsole = GetConsoleWindow() != nullptr;
 
   if (!hasConsole && AllocConsole()) ShowWindow(GetConsoleWindow(), SW_HIDE);
@@ -39,12 +40,10 @@ SDL_Process* createChild(const SDL_PropertiesID properties) {
   if (!hasConsole) FreeConsole();
 
   return process;
-}
 #else
-SDL_Process* createChild(const SDL_PropertiesID properties) {
   return SDL_CreateProcessWithProperties(properties);
-}
 #endif
+}
 
 }  // namespace
 
@@ -66,9 +65,7 @@ std::expected<std::unique_ptr<Runtime>, std::string> Runtime::start(
   std::vector<const char*> arguments;
   arguments.reserve(command.size() + 1);
 
-  for (const auto& argument : command) {
-    arguments.push_back(argument.c_str());
-  }
+  for (const auto& argument : command) arguments.push_back(argument.c_str());
 
   arguments.push_back(nullptr);
 
@@ -136,13 +133,9 @@ std::optional<std::vector<DrawItem>> Runtime::takeDrawList() {
 }
 
 int Runtime::stop() {
-  writer_.request_stop();
-  reader_.request_stop();
-  observer_.request_stop();
-
-  if (writer_.joinable()) writer_.join();
-  if (reader_.joinable()) reader_.join();
-  if (observer_.joinable()) observer_.join();
+  writer_ = {};
+  reader_ = {};
+  observer_ = {};
 
   // Closing stdin asks the script to finish, so its cleanup runs. Only a script
   // that ignores it is killed, and outright: a graceful kill on Windows sends

@@ -14,11 +14,7 @@
 
 namespace familiar {
 
-namespace {
-
 namespace imaging = winrt::Windows::Graphics::Imaging;
-
-}  // namespace
 
 std::expected<std::vector<RecognizedLine>, std::string> recognizeText(
     const unsigned char* pixels, const int width, const int height,

@@ -9,8 +9,8 @@
 
 namespace familiar {
 
-// One image moving through the pipeline, from the screen or from a file. The
-// pixels are BGRA and stay valid for as long as any copy of the frame exists.
+// One image of the screen, captured or loaded from a file. The pixels are BGRA
+// and stay valid for as long as any copy of the frame exists.
 struct Frame {
   std::shared_ptr<const std::uint8_t> pixels;
   int width = 0;

@@ -1,6 +1,7 @@
 #include "Input.h"
 
 #include <format>
+#include <ranges>
 #include <stdexcept>
 #include <thread>
 
@@ -37,9 +38,8 @@ std::expected<void, std::string> done(
 DesktopInput::DesktopInput(robot::Session& session) : session_(session) {}
 
 DesktopInput::~DesktopInput() {
-  for (const auto& [key, pressedAt] : heldKeys_) {
-    (void)pressedAt;
-    // Nothing more can be done about a failure while shutting down.
+  // Nothing more can be done about a failure while shutting down.
+  for (const auto key : heldKeys_ | std::views::keys) {
     (void)session_.keyboard().release(key);
   }
 }

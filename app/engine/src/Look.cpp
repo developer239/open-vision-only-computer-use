@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <format>
-#include <memory>
 #include <tuple>
 #include <variant>
 
@@ -26,18 +25,6 @@ constexpr Color kGridLine{.r = 255, .g = 255, .b = 0, .a = 110};
 constexpr Color kGridLabel{.r = 255, .g = 255, .b = 0, .a = 255};
 constexpr Color kGridLabelBackground{.r = 0, .g = 0, .b = 0, .a = 190};
 
-struct SurfaceDeleter {
-  void operator()(SDL_Surface* surface) const { SDL_DestroySurface(surface); }
-};
-
-struct RendererDeleter {
-  void operator()(SDL_Renderer* renderer) const { SDL_DestroyRenderer(renderer); }
-};
-
-std::string sdlError(const std::string_view action) {
-  return std::format("{}: {}", action, SDL_GetError());
-}
-
 // The round number of points between lines, so labels are easy to read and add.
 float gridStep(const float longEdge) {
   const auto rough = longEdge / kGridLinesAcross;
@@ -50,74 +37,52 @@ float gridStep(const float longEdge) {
   return 10 * magnitude;
 }
 
-void drawLabel(
-    SDL_Renderer* renderer, const float x, const float y,
-    const std::string& text
-) {
-  drawItem(
-      renderer,
-      Text{
-          .x = x,
-          .y = y,
-          .text = text,
-          .color = kGridLabel,
-          .scale = kGridLabelScale,
-          .background = kGridLabelBackground,
-      },
-      0,
-      0
-  );
-}
-
 void drawGrid(
     SDL_Renderer* renderer, const DesktopRect& region, const float imagePerPoint,
     const float imageWidth, const float imageHeight
 ) {
   const auto step = gridStep(std::max(region.width, region.height));
+  const auto draw = [&](const DrawItem& item) { drawItem(renderer, item, {}); };
+
+  const auto label = [&](const float x, const float y, const float value) {
+    draw(Text{
+        .x = x,
+        .y = y,
+        .text = std::format("{}", value),
+        .color = kGridLabel,
+        .scale = kGridLabelScale,
+        .background = kGridLabelBackground,
+    });
+  };
 
   for (auto x = std::ceil(region.x / step) * step; x < region.x + region.width;
        x += step) {
     const auto imageX = (x - region.x) * imagePerPoint;
 
-    drawItem(
-        renderer,
-        Line{
-            .x1 = imageX,
-            .y1 = 0,
-            .x2 = imageX,
-            .y2 = imageHeight,
-            .color = kGridLine,
-        },
-        0,
-        0
-    );
-    drawLabel(renderer, imageX + 1, 0, std::format("{}", x));
+    draw(Line{
+        .x1 = imageX,
+        .y1 = 0,
+        .x2 = imageX,
+        .y2 = imageHeight,
+        .color = kGridLine,
+    });
+    label(imageX + 1, 0, x);
   }
 
   for (auto y = std::ceil(region.y / step) * step; y < region.y + region.height;
        y += step) {
     const auto imageY = (y - region.y) * imagePerPoint;
 
-    drawItem(
-        renderer,
-        Line{
-            .x1 = 0,
-            .y1 = imageY,
-            .x2 = imageWidth,
-            .y2 = imageY,
-            .color = kGridLine,
-        },
-        0,
-        0
-    );
-    drawLabel(renderer, 0, imageY + 1, std::format("{}", y));
+    draw(Line{
+        .x1 = 0,
+        .y1 = imageY,
+        .x2 = imageWidth,
+        .y2 = imageY,
+        .color = kGridLine,
+    });
+    label(0, imageY + 1, y);
   }
 }
-
-template <class... TVisitors>
-struct Overloaded : TVisitors... {
-  using TVisitors::operator()...;
-};
 
 DrawItem toImage(
     const DrawItem& item, const DesktopRect& region, const float imagePerPoint
@@ -157,8 +122,6 @@ DrawItem toImage(
       item
   );
 }
-
-using SurfacePointer = std::unique_ptr<SDL_Surface, SurfaceDeleter>;
 
 // Part of a frame as a new image of the given size, ignoring captured alpha,
 // which means nothing and would make a saved image see-through.
@@ -239,9 +202,7 @@ std::expected<LookResult, std::string> saveLook(
 
   const auto& image = *scaled;
 
-  const std::unique_ptr<SDL_Renderer, RendererDeleter> renderer(
-      SDL_CreateSoftwareRenderer(image.get())
-  );
+  const RendererPointer renderer(SDL_CreateSoftwareRenderer(image.get()));
   if (!renderer) return std::unexpected(sdlError("Create look renderer"));
 
   SDL_SetRenderDrawBlendMode(renderer.get(), SDL_BLENDMODE_BLEND);
@@ -257,7 +218,7 @@ std::expected<LookResult, std::string> saveLook(
   }
 
   for (const auto& item : items) {
-    drawItem(renderer.get(), toImage(item, region, imagePerPoint), 0, 0);
+    drawItem(renderer.get(), toImage(item, region, imagePerPoint), {});
   }
 
   SDL_RenderPresent(renderer.get());
