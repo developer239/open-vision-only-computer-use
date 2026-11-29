@@ -55,6 +55,7 @@ FetchContent_MakeAvailable(SDL3 json robot whisper)
 
 add_executable(familiar-engine
     app/engine/src/main.cpp
+    app/engine/src/App.cpp
     app/engine/src/Frame.cpp
     app/engine/src/Input.cpp
     app/engine/src/Look.cpp

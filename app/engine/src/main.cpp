@@ -17,6 +17,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "App.h"
 #include "Frame.h"
 #include "Input.h"
 #include "Latest.h"
@@ -39,6 +40,7 @@ constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 
 constexpr std::string_view kUsage =
     "Usage: familiar-engine [options] -- <command> [args...]\n"
+    "  With no arguments at all, runs as the installed app.\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
     "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
     "change image every 2 seconds\n"
@@ -411,11 +413,44 @@ int run(const Options& options) {
   return exitCode;
 }
 
+// The Finder and the Start menu start the app with no arguments: it listens,
+// may use the mouse and keyboard, and runs the server installed next to it.
+int runApp() {
+  const auto log = logToFile();
+  if (!log) {
+    showStopped(log.error());
+    return 1;
+  }
+
+  const auto server = installedServer();
+  if (!server) {
+    std::println(stderr, "{}", server.error());
+    showStopped(logEnding(*log));
+    return 1;
+  }
+
+  const auto exitCode = run({
+      .allowsInput = true,
+      .listens = true,
+      .command = {*server, "serve"},
+  });
+  if (exitCode != 0) showStopped(logEnding(*log));
+
+  return exitCode;
+}
+
 }  // namespace
 
 }  // namespace familiar
 
 int main(int argc, char* argv[]) {
+  if (argc == 1) {
+    const auto exitCode = familiar::runApp();
+    SDL_Quit();
+
+    return exitCode;
+  }
+
   const auto options = familiar::parseOptions(std::span(argv, argc));
 
   if (!options) {
