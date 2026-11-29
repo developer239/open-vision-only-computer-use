@@ -45,7 +45,7 @@ constexpr std::string_view kUsage =
     "  --allow-input             let the script use the real mouse and keyboard; "
     "F12 stops everything\n"
     "  --actions-out <file>      write the script's actions to a file instead\n"
-    "  --listen                  hear the microphone and report ctrl+shift+space\n"
+    "  --listen                  hear the microphone and report ctrl+shift+<key>\n"
     "  --audio-in <file.wav>     hear this file instead of the microphone";
 
 struct Options {
@@ -230,10 +230,25 @@ int run(const Options& options) {
         const auto isFirstPress = held.insert(key->key).second;
         const auto runtime = hotkeyTarget.load();
 
-        if (isFirstPress && runtime && key->key == robot::Key::Space &&
-            held.contains(robot::Key::LeftControl) &&
-            held.contains(robot::Key::LeftShift)) {
-          runtime->sendEvent({{"event", "hotkey"}});
+        const auto isControl = [](const robot::Key pressed) {
+          return pressed == robot::Key::LeftControl ||
+                 pressed == robot::Key::RightControl;
+        };
+
+        const auto isShift = [](const robot::Key pressed) {
+          return pressed == robot::Key::LeftShift ||
+                 pressed == robot::Key::RightShift;
+        };
+
+        // A Key's value is its HID usage id, the id actions name keys by, and a
+        // key robot cannot name has none.
+        if (isFirstPress && runtime && key->key != robot::Key::Unknown &&
+            !isControl(key->key) && !isShift(key->key) &&
+            std::ranges::any_of(held, isControl) &&
+            std::ranges::any_of(held, isShift)) {
+          runtime->sendEvent(
+              {{"event", "hotkey"}, {"key", robot::keyToHidUsage(key->key)}}
+          );
         }
       });
 
