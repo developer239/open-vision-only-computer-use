@@ -63,6 +63,7 @@ add_executable(familiar-engine
     app/engine/src/Runtime.cpp
     app/engine/src/Speech.cpp
     app/engine/src/Tracker.cpp
+    app/engine/src/Tray.cpp
 )
 
 if(APPLE)

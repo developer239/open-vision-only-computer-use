@@ -24,6 +24,7 @@
 #include "Overlay.h"
 #include "Runtime.h"
 #include "Speech.h"
+#include "Tray.h"
 #include "robot/Robot.h"
 
 namespace familiar {
@@ -383,6 +384,18 @@ int run(const Options& options) {
     }
 
     speech = std::move(*listener);
+  }
+
+  TrayPointer tray;
+
+  if (!options.overlayOut) {
+    auto created = createTray(**runtime);
+    if (!created) {
+      std::println(stderr, "{}", created.error());
+      return 1;
+    }
+
+    tray = std::move(*created);
   }
 
   hotkeyTarget = runtime->get();
