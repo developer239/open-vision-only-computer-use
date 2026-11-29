@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <format>
 #include <print>
+#include <stdexcept>
 #include <utility>
 
 #include "Look.h"
@@ -17,8 +18,9 @@ namespace familiar {
 
 namespace {
 
-// SDL's process pipes are non-blocking, so both loops poll them. This delay is
-// also the most it can add to one direction of a round trip.
+// SDL's process pipes are non-blocking, so the reader polls them, as does the
+// writer while the pipe is full. This delay is also the most polling can add to
+// one direction of a round trip.
 constexpr auto kPipePollInterval = std::chrono::milliseconds(1);
 constexpr std::size_t kReadChunkBytes = 4096;
 constexpr auto kExitGracePeriod = std::chrono::seconds(2);
@@ -44,18 +46,11 @@ SDL_Process* createChild(const SDL_PropertiesID properties) {
 }
 #endif
 
+}  // namespace
+
 void requestQuit() {
   SDL_Event event{.type = SDL_EVENT_QUIT};
   SDL_PushEvent(&event);
-}
-
-}  // namespace
-
-std::int64_t nowNs() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-             std::chrono::steady_clock::now().time_since_epoch()
-  )
-      .count();
 }
 
 Uint32 drawListEvent() {
@@ -134,13 +129,9 @@ Runtime::~Runtime() {
   SDL_DestroyProcess(process_);
 }
 
-void Runtime::send(const Snapshot& snapshot) { snapshots_.publish(snapshot); }
+void Runtime::sendEvent(const nlohmann::json& event) { responses_.push(event); }
 
-void Runtime::sendEvent(const nlohmann::json& event) {
-  responses_.push(event.dump());
-}
-
-std::optional<DrawList> Runtime::takeDrawList() {
+std::optional<std::vector<DrawItem>> Runtime::takeDrawList() {
   return drawLists_.tryTake();
 }
 
@@ -178,32 +169,16 @@ int Runtime::stop() {
   return didExit_ ? exitCode : 0;
 }
 
-const std::vector<std::int64_t>& Runtime::latenciesNs() const noexcept {
-  return latenciesNs_;
-}
-
 void Runtime::writeLoop(const std::stop_token& stop) {
   const auto stream = SDL_GetProcessInput(process_);
 
-  while (!stop.stop_requested()) {
-    auto response = responses_.tryPop();
-    const auto snapshot = response ? std::nullopt : snapshots_.tryTake();
-
-    if (!response && !snapshot) {
-      std::this_thread::sleep_for(kPipePollInterval);
-      continue;
-    }
-
-    const auto line =
-        (response ? std::move(*response) : nlohmann::json(*snapshot).dump()) + "\n";
+  while (const auto response = responses_.pop(stop)) {
+    const auto line = response->dump() + "\n";
     std::size_t written = 0;
 
     while (written < line.size() && !stop.stop_requested()) {
-      written += SDL_WriteIO(
-          stream,
-          line.data() + written,
-          line.size() - written
-      );
+      written +=
+          SDL_WriteIO(stream, line.data() + written, line.size() - written);
 
       if (written < line.size()) {
         if (SDL_GetIOStatus(stream) != SDL_IO_STATUS_NOT_READY) return;
@@ -243,31 +218,26 @@ void Runtime::readLoop(const std::stop_token& stop) {
   }
 }
 
+// Every line is a command with an id. Anything else breaks the protocol.
 void Runtime::handleLine(const std::string& line) {
   try {
-    const auto reply = nlohmann::json::parse(line);
+    const auto command = nlohmann::json::parse(line);
+    const auto name = command.at("command").get<std::string>();
+    const auto& id = command.at("id");
 
-    if (reply.contains("command")) {
-      handleCommand(reply);
-      return;
+    if (name == "show") {
+      auto response = show(command);
+
+      response["id"] = id;
+      responses_.push(std::move(response));
+    } else if (name == "track") {
+      tracker_.follow(command.at("marks").get<std::vector<TrackedMark>>());
+      responses_.push(nlohmann::json{{"id", id}});
+    } else if (name == "capture" || name == "look" || name == "read") {
+      observations_.push({.command = command, .items = shownItems_});
+    } else {
+      throw std::invalid_argument(std::format("Unknown command '{}'", name));
     }
-
-    auto list = reply.get<DrawList>();
-
-    for (const auto& action : reply.at("actions")) {
-      if (const auto done = input_.perform(action); !done) {
-        std::println(stderr, "{}", done.error());
-        didBreakProtocol_ = true;
-        requestQuit();
-        return;
-      }
-    }
-
-    latenciesNs_.push_back(nowNs() - list.captureTimeNs);
-    drawLists_.publish(std::move(list));
-
-    SDL_Event event{.type = drawListEvent()};
-    SDL_PushEvent(&event);
   } catch (const std::exception& error) {
     std::println(stderr, "Runtime sent an invalid message: {}", error.what());
     didBreakProtocol_ = true;
@@ -280,26 +250,8 @@ void Runtime::observeLoop(const std::stop_token& stop) {
     auto response = observe(*observation);
 
     response["id"] = observation->command.at("id");
-    responses_.push(response.dump());
+    responses_.push(std::move(response));
   }
-}
-
-void Runtime::handleCommand(const nlohmann::json& command) {
-  if (command.at("command") == "track") {
-    tracker_.follow(command.at("marks").get<std::vector<TrackedMark>>());
-    responses_.push(nlohmann::json{{"id", command.at("id")}}.dump());
-    return;
-  }
-
-  if (command.at("command") != "show") {
-    observations_.push({.command = command, .items = shownItems_});
-    return;
-  }
-
-  auto response = show(command);
-
-  response["id"] = command.at("id");
-  responses_.push(response.dump());
 }
 
 nlohmann::json Runtime::show(const nlohmann::json& command) {
@@ -309,7 +261,7 @@ nlohmann::json Runtime::show(const nlohmann::json& command) {
   const auto notes = command.at("notes").get<std::vector<DrawItem>>();
 
   items.insert(items.end(), notes.begin(), notes.end());
-  drawLists_.publish({.items = std::move(items)});
+  drawLists_.publish(std::move(items));
 
   SDL_Event event{.type = drawListEvent()};
   SDL_PushEvent(&event);

@@ -22,23 +22,12 @@ class Queue final {
     changed_.notify_one();
   }
 
-  std::optional<TValue> tryPop() {
-    const std::scoped_lock lock(mutex_);
-
-    return popLocked();
-  }
-
   // Returns nullopt only when stop was requested.
   std::optional<TValue> pop(const std::stop_token& stop) {
     std::unique_lock lock(mutex_);
-    changed_.wait(lock, stop, [this] { return !values_.empty(); });
-
-    return popLocked();
-  }
-
- private:
-  std::optional<TValue> popLocked() {
-    if (values_.empty()) return std::nullopt;
+    if (!changed_.wait(lock, stop, [this] { return !values_.empty(); })) {
+      return std::nullopt;
+    }
 
     auto value = std::move(values_.front());
     values_.pop_front();
@@ -46,6 +35,7 @@ class Queue final {
     return value;
   }
 
+ private:
   std::mutex mutex_;
   std::condition_variable_any changed_;
   std::deque<TValue> values_;

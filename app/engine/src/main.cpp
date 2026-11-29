@@ -4,10 +4,8 @@
 #include <cstdio>
 #include <expected>
 #include <format>
-#include <functional>
-#include <mutex>
-#include <optional>
 #include <memory>
+#include <optional>
 #include <print>
 #include <set>
 #include <span>
@@ -18,7 +16,6 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <nlohmann/json.hpp>
 
 #include "Frame.h"
 #include "Input.h"
@@ -35,7 +32,6 @@ namespace {
 constexpr auto kFrameInterval = std::chrono::nanoseconds(1'000'000'000 / 60);
 constexpr int kOffscreenWidth = 640;
 constexpr int kOffscreenHeight = 360;
-constexpr double kNsPerMs = 1'000'000.0;
 constexpr auto kPanicKey = robot::Key::F12;
 constexpr std::size_t kTicksPerSource = 120;
 constexpr auto kFirstFrameTimeout = std::chrono::seconds(3);
@@ -115,52 +111,13 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
   return options;
 }
 
-struct Percentiles {
-  double p50 = 0;
-  double p99 = 0;
-  double max = 0;
-};
-
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Percentiles, p50, p99, max)
-
-Percentiles percentilesMs(std::vector<std::int64_t> valuesNs) {
-  if (valuesNs.empty()) return {};
-
-  std::ranges::sort(valuesNs);
-
-  const auto at = [&](const double fraction) {
-    const auto last = static_cast<double>(valuesNs.size() - 1);
-    const auto index = static_cast<std::size_t>(fraction * last);
-
-    return static_cast<double>(valuesNs[index]) / kNsPerMs;
-  };
-
-  return {.p50 = at(0.5), .p99 = at(0.99), .max = at(1.0)};
+// The clock of every captureTimeNs, the one the screen capture stamps frames by.
+std::int64_t steadyNs(const std::chrono::steady_clock::time_point time) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             time.time_since_epoch()
+  )
+      .count();
 }
-
-void requestQuit() {
-  SDL_Event event{.type = SDL_EVENT_QUIT};
-  SDL_PushEvent(&event);
-}
-
-// Everything between frames arriving and scripts seeing them.
-class Pipeline final {
- public:
-  Pipeline(Runtime& runtime, Latest<Frame>& newestFrame)
-      : runtime_(runtime), newestFrame_(newestFrame) {}
-
-  void onFrame(const Frame& frame) {
-    runtime_.send({.frameId = frames_.fetch_add(1), .captureTimeNs = frame.captureTimeNs});
-    newestFrame_.publish(frame);
-  }
-
-  [[nodiscard]] std::int64_t frames() const { return frames_; }
-
- private:
-  Runtime& runtime_;
-  std::atomic<std::int64_t> frames_ = 0;
-  Latest<Frame>& newestFrame_;
-};
 
 int run(const Options& options) {
   SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
@@ -302,31 +259,7 @@ int run(const Options& options) {
   }
 
   Latest<Frame> newestFrame;
-  std::mutex captureMutex;
-  std::function<std::expected<void, std::string>(bool)> setCapture;
-  auto runtime = Runtime::start(
-      options.command,
-      *input,
-      newestFrame,
-      shows,
-      [&](const bool isOn) -> std::expected<void, std::string> {
-        const std::scoped_lock lock(captureMutex);
-
-        // The runtime could only ask this early by being very quick about it.
-        if (!setCapture) return {};
-
-        return setCapture(isOn);
-      }
-  );
-  if (!runtime) {
-    std::println(stderr, "{}", runtime.error());
-    return 1;
-  }
-
-  Pipeline pipeline(**runtime, newestFrame);
-  std::vector<std::int64_t> captureAgesNs;
   std::optional<robot::WindowStream> capture;
-  bool isStopping = false;
   std::jthread clock;
 
   const auto startCapture = [&]() -> std::expected<void, std::string> {
@@ -334,22 +267,15 @@ int run(const Options& options) {
         monitorId,
         {},
         [&](const robot::VideoFrame& video) {
-          const auto captureTimeNs =
-              std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  video.info().capturedAt.time_since_epoch()
-              )
-                  .count();
-
-          captureAgesNs.push_back(nowNs() - captureTimeNs);
-
-          auto frame = frameFromCapture(video, captureTimeNs);
+          auto frame =
+              frameFromCapture(video, steadyNs(video.info().capturedAt));
           if (!frame) {
             std::println(stderr, "{}", frame.error());
             requestQuit();
             return;
           }
 
-          pipeline.onFrame(*frame);
+          newestFrame.publish(*frame);
         },
         [](const robot::Error& error) {
           std::println(stderr, "Capture stopped: {}", error.message);
@@ -357,7 +283,9 @@ int run(const Options& options) {
         }
     );
     if (!stream) {
-      return std::unexpected(std::format("Start capture: {}", stream.error().message));
+      return std::unexpected(
+          std::format("Start capture: {}", stream.error().message)
+      );
     }
 
     capture = std::move(*stream);
@@ -365,45 +293,13 @@ int run(const Options& options) {
     return {};
   };
 
-  const std::function<std::expected<void, std::string>(bool)> switchCapture =
-      [&](const bool isOn) -> std::expected<void, std::string> {
-    // A saved image or test run has nothing to turn off.
-    if (!options.capturesScreen()) return {};
-
-    if (isStopping || isOn == capture.has_value()) return {};
-
-    if (!isOn) {
-      capture->stop();
-      capture.reset();
-      newestFrame.tryTake();
-
-      return {};
-    }
-
-    if (const auto started = startCapture(); !started) return started;
-
-    const auto deadline = std::chrono::steady_clock::now() + kFirstFrameTimeout;
-
-    while (!newestFrame.peek() && std::chrono::steady_clock::now() < deadline) {
-      std::this_thread::sleep_for(kFirstFramePollInterval);
-    }
-
-    return {};
-  };
-
-  {
-    const std::scoped_lock lock(captureMutex);
-
-    setCapture = switchCapture;
-  }
-
   if (options.capturesScreen()) {
     if (const auto started = startCapture(); !started) {
       std::println(stderr, "{}", started.error());
       return 1;
     }
   } else {
-    clock = std::jthread([&pipeline, sources](const std::stop_token& stop) {
+    clock = std::jthread([&newestFrame, sources](const std::stop_token& stop) {
       auto next = std::chrono::steady_clock::now();
       std::size_t tick = 0;
 
@@ -414,12 +310,50 @@ int run(const Options& options) {
                          ? Frame{}
                          : sources[(tick / kTicksPerSource) % sources.size()];
 
-        frame.captureTimeNs = nowNs();
-        pipeline.onFrame(frame);
+        frame.captureTimeNs = steadyNs(std::chrono::steady_clock::now());
+        newestFrame.publish(frame);
         tick++;
         std::this_thread::sleep_until(next);
       }
     });
+  }
+
+  // Only the runtime's observer thread switches capture while the runtime
+  // runs, so capture needs no lock: this thread touches it again only once the
+  // runtime has stopped.
+  auto runtime = Runtime::start(
+      options.command,
+      *input,
+      newestFrame,
+      shows,
+      [&](const bool isOn) -> std::expected<void, std::string> {
+        // A saved image or test run has nothing to turn off.
+        if (!options.capturesScreen() || isOn == capture.has_value()) return {};
+
+        if (!isOn) {
+          capture->stop();
+          capture.reset();
+          newestFrame.tryTake();
+
+          return {};
+        }
+
+        if (const auto started = startCapture(); !started) return started;
+
+        const auto deadline =
+            std::chrono::steady_clock::now() + kFirstFrameTimeout;
+
+        while (!newestFrame.peek() &&
+               std::chrono::steady_clock::now() < deadline) {
+          std::this_thread::sleep_for(kFirstFramePollInterval);
+        }
+
+        return {};
+      }
+  );
+  if (!runtime) {
+    std::println(stderr, "{}", runtime.error());
+    return 1;
   }
 
   std::unique_ptr<SpeechListener> speech;
@@ -441,49 +375,21 @@ int run(const Options& options) {
 
   hotkeyTarget = runtime->get();
 
-  std::int64_t renders = 0;
   SDL_Event event;
 
   // Blocks while nothing changes, so an idle overlay costs the game no GPU.
   while (SDL_WaitEvent(&event) && event.type != SDL_EVENT_QUIT) {
     if (event.type != drawListEvent()) continue;
 
-    if (const auto list = (*runtime)->takeDrawList()) {
-      overlay->render(*list);
-      renders++;
-    }
+    if (const auto items = (*runtime)->takeDrawList()) overlay->render(*items);
   }
 
   hotkeyTarget = nullptr;
   speech.reset();
 
-  if (clock.joinable()) {
-    clock.request_stop();
-    clock.join();
-  }
-
-  {
-    const std::scoped_lock lock(captureMutex);
-
-    isStopping = true;
-
-    if (capture) capture->stop();
-  }
-
   const auto exitCode = (*runtime)->stop();
 
-  std::println(
-      "{}",
-      nlohmann::json{
-          {"frames", pipeline.frames()},
-          {"drawLists", (*runtime)->latenciesNs().size()},
-          {"renders", renders},
-          {"captureAgeMs", percentilesMs(captureAgesNs)},
-          {"latencyMs", percentilesMs((*runtime)->latenciesNs())},
-      }
-          .dump()
-  );
-  std::fflush(stdout);
+  if (capture) capture->stop();
 
   if (options.captureOut) {
     const auto frame = newestFrame.peek();

@@ -196,7 +196,7 @@ std::expected<Overlay, std::string> Overlay::offscreen(
   return overlay;
 }
 
-void Overlay::render(const DrawList& list) {
+void Overlay::render(const std::vector<DrawItem>& items) {
   for (const auto& target : targets_) {
     const auto renderer = target.renderer.get();
 
@@ -204,7 +204,7 @@ void Overlay::render(const DrawList& list) {
     SDL_SetRenderDrawColor(renderer, kClear, kClear, kClear, kClear);
     SDL_RenderClear(renderer);
 
-    for (const auto& item : list.items) {
+    for (const auto& item : items) {
       drawItem(renderer, item, target.origin.x, target.origin.y);
     }
 

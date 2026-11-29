@@ -27,7 +27,7 @@ class Overlay final {
   static std::expected<Overlay, std::string> onDesktop();
   static std::expected<Overlay, std::string> offscreen(int width, int height);
 
-  void render(const DrawList& list);
+  void render(const std::vector<DrawItem>& items);
   std::expected<void, std::string> saveImage(const std::string& path) const;
 
  private:

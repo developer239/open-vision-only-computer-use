@@ -25,13 +25,6 @@ struct DesktopRect {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DesktopRect, x, y, width, height)
 
-struct Snapshot {
-  std::int64_t frameId = 0;
-  std::int64_t captureTimeNs = 0;
-};
-
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Snapshot, frameId, captureTimeNs)
-
 struct Color {
   std::uint8_t r = 0;
   std::uint8_t g = 0;
@@ -92,14 +85,6 @@ inline void from_json(const nlohmann::json& json, DrawItem& item) {
     throw std::invalid_argument(std::format("Unknown draw item '{}'", type));
   }
 }
-
-struct DrawList {
-  std::int64_t frameId = 0;
-  std::int64_t captureTimeNs = 0;
-  std::vector<DrawItem> items;
-};
-
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DrawList, frameId, captureTimeNs, items)
 
 // A mark that follows what it was put on, in desktop points.
 struct TrackedMark {
