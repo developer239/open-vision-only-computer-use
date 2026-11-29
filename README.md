@@ -8,16 +8,16 @@ Vision (this repository is `open-vision-only-computer-use`) is a voice-controlle
 - **Changing its model, voice or personality?** Read [Change Vision's settings](docs/settings.md).
 - **Working on the code?** Start with [Develop](#develop) and [How Vision works](docs/how-it-works.md).
 
-Pre-release: no release is published yet, so installers are built from source. macOS is the main platform; Windows passes CI but is less tested in use.
+Early release: macOS is the main platform; Windows works but is less tested. The Windows installer is not code-signed, so Windows asks you to confirm before it runs.
 
 ## Install
 
 You need Claude Code installed and signed in, so `claude` works in a terminal, and macOS 14 or later, or 64-bit Windows 10 or later on a processor with AVX2.
 
 1. Install [Claude Code](https://claude.com/claude-code) and sign in.
-2. Get `Vision.dmg` (macOS) or `Vision-Setup.exe` (Windows) from the [releases](https://github.com/developer239/open-vision-only-computer-use/releases) once one is published, or [build it](docs/release.md).
+2. Get `Vision.dmg` (macOS) or `Vision-Setup.exe` (Windows) from the [latest release](https://github.com/developer239/open-vision-only-computer-use/releases/latest), or [build it](docs/release.md).
 3. On macOS, drag Vision to Applications and open it. Allow the microphone, Screen Recording, Accessibility and Input Monitoring when macOS asks, then open Vision again. A build you sign ad hoc yourself opens only after you allow it in System Settings.
-4. On Windows, run `Vision-Setup.exe`. It installs for your user, can start Vision when you sign in, and needs no screen or input permissions.
+4. On Windows, run `Vision-Setup.exe`; if Windows says it protected your PC, choose **More info**, then **Run anyway**. It installs for your user, can start Vision when you sign in, and needs no screen or input permissions.
 
 Vision runs in the menu bar (the system tray on Windows) as a magenta ring. Its menu turns always-on listening on or off, opens your settings or quits. If Vision stops on an error, it shows the end of its log and where the whole log is.
 
