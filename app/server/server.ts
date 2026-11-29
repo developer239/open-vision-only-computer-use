@@ -218,6 +218,13 @@ Bun.serve({
   idleTimeout: 0,
   fetch: async (request) => {
     const name = new URL(request.url).pathname.slice(1)
+    const args = ((await request.json()) ?? {}) as Args
+    const turn = request.headers.get(TURN_HEADER)
+
+    // Checked after the last wait before acting, so a turn cut off meanwhile cannot slip through.
+    if (turn !== null && !isLive(Number(turn))) {
+      return Response.json({ error: 'This turn was cut off by a newer request from the user' }, { status: 400 })
+    }
 
     if (name === 'stop') {
       setTimeout(() => {
@@ -229,9 +236,7 @@ Bun.serve({
     }
 
     if (name === 'image') {
-      const { name: file } = (await request.json()) as { name: string }
-
-      return new Response(Bun.file(join(TEMP_DIRECTORY, basename(file))))
+      return new Response(Bun.file(join(TEMP_DIRECTORY, basename(args.name as string))))
     }
 
     const command = COMMANDS[name]
@@ -240,14 +245,8 @@ Bun.serve({
       return Response.json({ error: `Unknown command '${name}'` }, { status: 400 })
     }
 
-    const turn = request.headers.get(TURN_HEADER)
-
-    if (turn !== null && !isLive(Number(turn))) {
-      return Response.json({ error: 'This turn was cut off by a newer request from the user' }, { status: 400 })
-    }
-
     try {
-      const result = (await command({ ...((await request.json()) as Args), turn: turn ?? undefined })) as object
+      const result = (await command({ ...args, turn: turn ?? undefined })) as object
 
       // Every answer carries what is being watched, so an agent never spends a step asking.
       return Response.json({
