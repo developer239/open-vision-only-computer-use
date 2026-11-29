@@ -1,4 +1,4 @@
-import type { IReflex } from '../../../cli/reflex'
+import type { IReflex } from '../../app/reflex/reflex'
 
 export const reflex: IReflex<null> = {
   rateHz: 20,

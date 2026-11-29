@@ -14,5 +14,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["app/runtime", "app/examples", "app/cli"]
+  "include": ["app", "tests"]
 }
