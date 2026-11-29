@@ -1,0 +1,48 @@
+# Package and release Familiar
+
+How to build the installers, `build/Familiar.dmg` for macOS and `build/Familiar-Setup.exe` for Windows, on your machine or in CI. For everything else, start with the [README](../README.md).
+
+## Before you package
+
+Packaging bundles what a build left in `build/`, so build first and fetch the speech model:
+
+```sh
+bun run build
+bun tools/fetch-whisper.ts
+```
+
+`bun run package` stops and names the missing step if a program or the model is not there. Each installer takes its version from `version` in `package.json`.
+
+## macOS
+
+Sign with a Developer ID, and add `--notary-profile` with a `notarytool` keychain profile to notarize and staple the disk image:
+
+```sh
+bun run package --identity "Developer ID Application: Your Name (TEAMID)" --notary-profile <profile>
+```
+
+Without a Developer ID, sign ad hoc:
+
+```sh
+bun run package --adhoc
+```
+
+An ad hoc build runs on the Mac that built it. On any other Mac, Gatekeeper blocks it until the user allows it in System Settings.
+
+Both write `build/Familiar.dmg`: `Familiar.app`, holding the engine, the `familiar` command, `whisper-cli` and the speech model, next to a link to Applications.
+
+## Windows
+
+Put Inno Setup's `iscc` on `PATH`, then run:
+
+```sh
+bun run package
+```
+
+This writes `build/Familiar-Setup.exe`. The installer installs for the current user only and offers to start Familiar at sign-in. It refuses to install on a processor without AVX2, because whisper.cpp's CPU code is built for it.
+
+## Release from CI
+
+Pushing a `v*` tag runs the [Release workflow](../.github/workflows/release.yml): it builds both installers and publishes them as a GitHub release with generated notes. Running the workflow by hand from GitHub Actions builds the same installers and keeps them as workflow artifacts instead.
+
+CI has no signing identity, so its macOS installer is signed ad hoc, and every user has to allow it in System Settings before it runs.

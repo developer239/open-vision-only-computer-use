@@ -1,6 +1,6 @@
 # How Familiar works
 
-What happens behind the voice: listening, turns, reflexes, marks and the processes involved. Start with the [README](../README.md).
+What happens behind the voice: listening, turns, reflexes, marks, the processes involved and the installed app. Start with the [README](../README.md).
 
 ## Listening
 
@@ -14,7 +14,7 @@ Everything the agent shows with `say` during a spoken turn is also spoken, and `
 
 ## Turns
 
-Each turn is a run of Claude Code (`claude -p`) in the Familiar folder, resuming the same conversation. It gets Familiar's personality and the command reference as an appended system prompt, may run only `familiar` commands in its shell, and loads none of the settings, instructions or MCP servers of the person running it. Turns run one at a time: requests first, then what was overheard meanwhile, then reflex wakes.
+Each turn is a run of Claude Code (`claude -p`) in the Familiar folder, resuming the same conversation; a new conversation begins each time Familiar starts. The turn gets Familiar's personality and the command reference as an appended system prompt. Its shell may run only `familiar` commands, its other tools read and write files and search the web, and it loads none of the settings, instructions or MCP servers of the person running it. Turns run one at a time: spoken requests first, then typed goals (`familiar ask`), then what was overheard meanwhile, then reflex wakes.
 
 ## Reflexes
 
@@ -42,6 +42,12 @@ The agent and the screen can be on different machines: forward the port with SSH
 | Defaults | `app/defaults/` | The shipped settings and personality                                                                                        |
 
 The engine and the server exchange newline-delimited JSON over the server's stdin and stdout, typed in `app/engine/src/Protocol.h` and `app/shared/protocol.ts`, which change together. The engine never waits on the server, so a slow server cannot stall the overlay.
+
+## The installed app
+
+The Finder and the Start menu start the engine with no arguments. It then listens, may use the mouse and keyboard, and runs the `familiar` program installed next to it as its server. It writes its log to `familiar/engine.log` in the system's temporary folder, and when it stops on an error it shows the end of that log and its path in a message box.
+
+The tray menu's **Listen** and **Always listening on or off** do what the two hotkeys do. **Settings** opens the Familiar folder, first writing a `config.toml` with every setting commented out if there is none. Settings, the personality and memory are covered in [Change Familiar's settings](settings.md).
 
 ## Engine options
 
