@@ -206,12 +206,7 @@
     "no-negated-condition": "error",
     "no-nested-ternary": "warn",
     "no-plusplus": "error",
-    "no-underscore-dangle": [
-      "error",
-      {
-        "allow": ["__REDUX_DEVTOOLS_EXTENSION_COMPOSE__"]
-      }
-    ],
+    "no-underscore-dangle": ["error"],
     "no-unneeded-ternary": "error",
     "operator-assignment": ["error", "always"],
     "prefer-object-spread": "error",
@@ -428,22 +423,7 @@
       }
     },
     {
-      "files": ["**/pages/**/*.{ts,tsx}"],
-      "rules": {
-        "import/no-default-export": "off"
-      }
-    },
-    {
-      "files": ["**/*.stories.{ts,tsx}"],
-      "rules": {
-        "import/no-default-export": "off",
-        "typescript/require-await": "off",
-        "typescript/explicit-function-return-type": "off"
-      }
-    },
-    {
-      "files": ["**/*.{spec,test}.{ts,tsx,js,jsx}", "**/_tests/**", "**/testing/**"],
-      "plugins": ["typescript", "vitest"],
+      "files": ["**/*.test.ts"],
       "rules": {
         "prefer-destructuring": "off",
         "max-nested-callbacks": ["error", 8],
@@ -456,173 +436,7 @@
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "vitest/consistent-test-it": [
-          "error",
-          {
-            "fn": "it"
-          }
-        ],
-        "vitest/expect-expect": "error",
-        "vitest/no-alias-methods": "error",
-        "vitest/no-commented-out-tests": "error",
-        "vitest/no-conditional-expect": "error",
-        "vitest/no-conditional-in-test": "off",
-        "vitest/no-conditional-tests": "error",
-        "vitest/no-disabled-tests": "error",
-        "vitest/no-duplicate-hooks": "error",
-        "vitest/no-focused-tests": "error",
-        "vitest/no-identical-title": "error",
-        "vitest/no-import-node-test": "error",
-        "vitest/no-interpolation-in-snapshots": "error",
-        "vitest/no-large-snapshots": [
-          "error",
-          {
-            "maxSize": 50,
-            "inlineMaxSize": 0
-          }
-        ],
-        "vitest/no-mocks-import": "error",
-        "vitest/no-restricted-matchers": "error",
-        "vitest/no-restricted-vi-methods": "error",
-        "vitest/no-standalone-expect": "off",
-        "vitest/no-test-prefixes": "error",
-        "vitest/no-test-return-statement": "error",
-        "vitest/prefer-called-with": "error",
-        "vitest/prefer-comparison-matcher": "error",
-        "vitest/prefer-each": "error",
-        "vitest/prefer-equality-matcher": "error",
-        "vitest/prefer-expect-resolves": "error",
-        "vitest/prefer-hooks-in-order": "error",
-        "vitest/prefer-mock-promise-shorthand": "error",
-        "vitest/prefer-spy-on": "error",
-        "vitest/prefer-strict-equal": "error",
-        "vitest/prefer-to-be": "error",
-        "vitest/prefer-to-be-falsy": "error",
-        "vitest/prefer-to-be-object": "error",
-        "vitest/prefer-to-be-truthy": "error",
-        "vitest/prefer-to-contain": "error",
-        "vitest/prefer-to-have-length": "error",
-        "vitest/prefer-todo": "error",
-        "vitest/require-to-throw-message": "error",
-        "vitest/require-top-level-describe": "error",
-        "vitest/valid-describe-callback": "error",
-        "vitest/valid-expect": "error",
-        "vitest/valid-title": "error"
-      }
-    },
-    {
-      "files": ["**/seeds/**"],
-      "rules": {
-        "no-plusplus": "off",
-        "no-await-in-loop": "off",
-        "max-params": "off",
-        "no-void": "off"
-      }
-    },
-    {
-      "files": ["packages/ci/**"],
-      "rules": {
-        "import/no-default-export": "off",
-        "no-console": "off",
-        "no-await-in-loop": "off",
-        "require-unicode-regexp": "off",
-        "typescript/no-non-null-assertion": "off"
-      }
-    },
-    {
-      "files": [
-        "**/*.config.{js,mjs,cjs,ts}",
-        "**/vitest.config.ts",
-        "**/vitest.global-setup.ts",
-        "**/vitest-test.config.ts"
-      ],
-      "rules": {
-        "typescript/no-require-imports": "off",
-        "import/no-default-export": "off"
-      }
-    },
-    {
-      "files": ["apps/script-migrations/drizzle.config.ts"],
-      "rules": {
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unnecessary-type-assertion": "off"
-      }
-    },
-    {
-      "files": ["packages/oxc/**/*.mjs"],
-      "rules": {
-        "import/no-default-export": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/strict-boolean-expressions": "off"
-      }
-    },
-    {
-      "files": [
-        "apps/*/src/instrument.ts",
-        "apps/script-migrations/src/run.ts",
-        "packages/testing/src/vitest/global-setup.ts",
-        "apps/script-reference-data/src/script.ts",
-        "apps/script-reference-data/src/run.ts",
-        "apps/script-reference-data/src/run-intake-catalog.ts",
-        "apps/script-reference-data/src/run-task-catalog.ts",
-        "apps/script-reference-data/src/run-import-sheet.ts",
-        "apps/script-account-deletion/src/run.ts"
-      ],
-      "rules": {
-        "no-console": "off"
-      }
-    },
-    {
-      "files": ["apps-shared/schema/src/**"],
-      "rules": {
-        "import/no-cycle": "off",
-        "id-length": "off"
-      }
-    },
-    {
-      "files": ["**/*.{controller,service,module,resolver,guard}.ts"],
-      "rules": {
-        "max-params": ["warn", 10]
-      }
-    },
-    {
-      "files": ["apps/api/src/modules/queue/config/queue.config.ts"],
-      "rules": {
-        "id-length": "off"
-      }
-    },
-    {
-      "files": ["packages/auth/src/types/express.ts"],
-      "rules": {
-        "naming/declaration-naming": "off",
-        "typescript/no-namespace": "off"
-      }
-    },
-    {
-      "files": ["apps/api/vitest.setup.ts"],
-      "rules": {
-        "naming/declaration-naming": "off"
-      }
-    },
-    {
-      "files": ["apps/api/src/modules/**"],
-      "rules": {
-        "typescript/no-unnecessary-condition": "off",
-        "typescript/strict-boolean-expressions": "off"
-      }
-    },
-    {
-      "files": ["apps/docs/.vitepress/**"],
-      "rules": {
-        "import/no-default-export": "off",
-        "no-void": "off"
+        "typescript/no-unsafe-return": "off"
       }
     }
   ]

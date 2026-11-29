@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HELP } from '../cli/help'
-import { CHILD_ENV, HOME, TEMP_DIRECTORY, config, readPersonality } from '../shared/config'
+import { childEnvironment, HOME, TEMP_DIRECTORY, config, readPersonality } from '../shared/config'
 import { messageText, setMessage, show } from './overlay'
 import { monitorValues } from './screen'
 
@@ -190,7 +190,7 @@ const runTurn = async (turn: ITurn): Promise<string> => {
       'stream-json',
       '--verbose',
     ],
-    { cwd: HOME, env: CHILD_ENV, stdin: 'ignore', stdout: 'pipe', stderr: 'inherit', windowsHide: true }
+    { cwd: HOME, env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'inherit', windowsHide: true }
   )
 
   if (current) {

@@ -1,5 +1,5 @@
 import { unlink } from 'node:fs/promises'
-import { CHILD_ENV, config, hotkeyKey } from '../shared/config'
+import { childEnvironment, config, hotkeyKey } from '../shared/config'
 import { logAgent, overhear, request } from './agent'
 import { setMessage, show } from './overlay'
 
@@ -76,7 +76,12 @@ const speakNow = async (text: string, epoch: number): Promise<void> => {
   isSpeaking = true
 
   try {
-    speaking = Bun.spawn(command, { env: CHILD_ENV, stdin: Buffer.from(text), stdout: 'ignore', windowsHide: true })
+    speaking = Bun.spawn(command, {
+      env: childEnvironment(),
+      stdin: Buffer.from(text),
+      stdout: 'ignore',
+      windowsHide: true,
+    })
 
     const exitCode = await speaking.exited
 
@@ -157,7 +162,7 @@ const transcribe = async (path: string): Promise<string> => {
   const { command, model, language } = config.hearing
   const whisper = Bun.spawn(
     [...command, '-m', model, '-f', path, '-nt', '-np', '-l', language, '--prompt', HEARING_HINT],
-    { env: CHILD_ENV, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
+    { env: childEnvironment(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', windowsHide: true }
   )
   const [text, errors] = await Promise.all([new Response(whisper.stdout).text(), new Response(whisper.stderr).text()])
   const exitCode = await whisper.exited

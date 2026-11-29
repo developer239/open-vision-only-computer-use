@@ -130,10 +130,34 @@ export const config = ((): IConfig => {
 export const readPersonality = (): string =>
   config.agent.personality ? readFileSync(config.agent.personality, 'utf8') : PERSONALITY
 
-// Programs Familiar starts find its own first: the familiar command for the agent, and whatever a release bundles.
-const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
+// An app opened from the Finder gets a bare PATH, without where people install claude and the like, so a release
+// on macOS takes the PATH their login shell sets up.
+const userPath = (key: string): string | undefined => {
+  if (!IS_COMPILED || process.platform !== 'darwin') {
+    return process.env[key]
+  }
 
-export const CHILD_ENV = {
-  ...process.env,
-  [pathKey]: [BIN_DIRECTORY, process.env[pathKey]].filter(Boolean).join(delimiter),
+  if (!process.env.SHELL) {
+    throw new Error('SHELL is not set, so Familiar cannot find the programs installed for you')
+  }
+
+  const shell = Bun.spawnSync([process.env.SHELL, '-l', '-c', 'printf %s "$PATH"'], { stderr: 'inherit' })
+
+  if (shell.exitCode !== 0) {
+    throw new Error(`${process.env.SHELL} -l exited with code ${shell.exitCode} while reading your PATH`)
+  }
+
+  return shell.stdout.toString()
+}
+
+let childEnv: Record<string, string | undefined> | undefined
+
+// For programs Familiar starts, which find its own first: the familiar command for the agent, and whatever a
+// release bundles.
+export const childEnvironment = (): Record<string, string | undefined> => {
+  const key = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+
+  childEnv ??= { ...process.env, [key]: [BIN_DIRECTORY, userPath(key)].filter(Boolean).join(delimiter) }
+
+  return childEnv
 }

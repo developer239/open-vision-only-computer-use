@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { CHILD_ENV, SELF, TEMP_DIRECTORY } from '../shared/config'
+import { childEnvironment, SELF, TEMP_DIRECTORY } from '../shared/config'
 import { wake } from './agent'
 import { setMessage, show } from './overlay'
 
@@ -23,8 +23,8 @@ export const startReflex = async (name: string, source: string): Promise<{ id: n
 
   await Bun.write(path, source)
 
-  const child = Bun.spawn([...SELF, 'reflex-run', path, recording, String(id)], {
-    env: CHILD_ENV,
+  const child = Bun.spawn([...SELF, 'reflex_run', path, recording, String(id)], {
+    env: childEnvironment(),
     stdin: 'ignore',
     stdout: Bun.file(log),
     stderr: Bun.file(log),

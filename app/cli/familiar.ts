@@ -280,31 +280,31 @@ const listen = ([state]: string[]): Promise<unknown> => {
 
 const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   start,
-  'stop': () => call('stop'),
+  stop,
   look,
   mark,
-  'clear': () => call('clear'),
+  clear: () => call('clear'),
   write,
-  'erase': ([id]) => call('erase', { id: Number(id) }),
-  'say': (args) => call('say', { text: args.join(' ') }),
+  erase: ([id]) => call('erase', { id: Number(id) }),
+  say: (args) => call('say', { text: args.join(' ') }),
   click,
   tap,
   read,
-  'status': () => call('status'),
-  'log': followLog,
-  'wait': async ([seconds]) => {
+  status: () => call('status'),
+  log: followLog,
+  wait: async ([seconds]) => {
     await Bun.sleep(Number(seconds) * MS_PER_SECOND)
   },
   monitor,
   reflex,
   replay,
-  'type': (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
-  'press': ([name, repeat]) => press(name, repeat),
-  'ask': (args) => ask(args.join(' ')),
+  type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
+  press: ([name, repeat]) => press(name, repeat),
+  ask: (args) => ask(args.join(' ')),
   listen,
   // Started by Familiar itself: the engine's child process, and each reflex.
-  'serve': () => import('../server/server'),
-  'reflex-run': async (args) => (await import('../reflex/runner')).runReflex(args),
+  serve: () => import('../server/server'),
+  reflex_run: async (args) => (await import('../reflex/runner')).runReflex(args),
 }
 
 const [name = '', ...args] = process.argv.slice(2)
