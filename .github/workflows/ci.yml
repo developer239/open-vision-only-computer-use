@@ -9,11 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            engine: build/familiar-engine
-          - os: windows-latest
-            engine: build/familiar-engine.exe
+        os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -29,5 +25,3 @@ jobs:
       - run: bun run format:check
       - run: bun run build
       - run: bun run test
-        env:
-          FAMILIAR_ENGINE: ${{ matrix.engine }}
