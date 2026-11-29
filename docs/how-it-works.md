@@ -1,0 +1,57 @@
+# How Familiar works
+
+What happens behind the voice: listening, turns, reflexes, marks and the processes involved. Start with the [README](../README.md).
+
+## Listening
+
+Familiar is meant to stay running. At rest it copies no frames and runs no model on silence: the engine only watches keys and how loud the microphone is. Each stretch of speech it hears is transcribed locally by whisper.cpp's `whisper-cli`.
+
+- Saying "Hey Familiar, ..." or pressing the listen hotkey and speaking becomes a request. Familiar says "Okay", shows what it heard, and starts a turn. A new request cuts off the turn that is running.
+- With always-on listening, everything else it hears goes to the agent as something overheard, and the agent decides whether it was meant for it. What it overhears while a turn runs waits and goes to the agent as one turn afterwards.
+- While Familiar itself is speaking, the microphone mostly hears Familiar, so only the wake phrase counts then.
+
+Everything the agent shows with `say` during a spoken turn is also spoken, and `say` returns once it has been spoken, so the screen, the voice and the agent stay together. Capture turns itself on when something needs the screen and off when nothing has needed it for a while. `familiar log` follows what the agent is thinking and doing.
+
+## Turns
+
+Each turn is a run of Claude Code (`claude -p`) in the Familiar folder, resuming the same conversation. It gets Familiar's personality and the command reference as an appended system prompt, may run only `familiar` commands in its shell, and loads none of the settings, instructions or MCP servers of the person running it. Turns run one at a time: requests first, then what was overheard meanwhile, then reflex wakes.
+
+## Reflexes
+
+A goal that means watching for something becomes a reflex: a small TypeScript file the agent writes, which reads named screen regions as text at a low rate and only uses the cloud when it has to. It can show the user a message for free, or wake the agent, which starts a new turn of the same conversation. Wakes that arrive while a turn runs become one turn, and wake turns are kept apart by a cooldown. Every tick is recorded, and `familiar replay` runs a reflex on a recording with no engine.
+
+An agent spends most of its steps checking things it already knows, so three things keep it from doing that. `familiar monitor` keeps reading a region once a second, and every command then prints its text, box and age. Reflexes can show several messages at once without replacing the agent's. And `memory/<app>.md` in the Familiar folder is where an agent keeps the places and sequences it has confirmed, to `tap` them in one step next time.
+
+## Marks and clicking
+
+An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of that mark, by its id. For text, `familiar read` gives the exact box directly. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
+
+Marks follow what they are on. Ten times a second the engine compares each mark's picture with its place, and only searches nearby if it no longer matches, so static marks cost almost nothing. `click` uses where the object is now, and a mark whose object has gone turns red and is reported as lost. Marks keep the screen being captured until they are cleared.
+
+The agent and the screen can be on different machines: forward the port with SSH and the commands work the same, with images copied back. `ask` and wakes start the agent where the server runs, so they need Claude Code there.
+
+## Processes
+
+| Part     | Folder          | What it does                                                                                                                |
+| -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Engine   | `app/engine/`   | Native C++23 process: the main thread, the overlay, screen capture, OCR, mark following, the microphone, hotkeys and input  |
+| Server   | `app/server/`   | The engine's child process, run by Bun: agent turns, voice, marks, messages and reflexes, served to the CLI on a local port |
+| CLI      | `app/cli/`      | The `familiar` command people and agents run; one compiled binary also runs the server and reflexes                         |
+| Reflexes | `app/reflex/`   | Loading a reflex and running it in its own process                                                                          |
+| Shared   | `app/shared/`   | The engine protocol and the settings                                                                                        |
+| Defaults | `app/defaults/` | The shipped settings and personality                                                                                        |
+
+The engine and the server exchange newline-delimited JSON over the server's stdin and stdout, typed in `app/engine/src/Protocol.h` and `app/shared/protocol.ts`, which change together. The engine never waits on the server, so a slow server cannot stall the overlay.
+
+## Engine options
+
+`familiar start` passes its options to the engine. These run it without the real screen or input, which is how the tests run:
+
+```sh
+bun run familiar start --overlay-out out.bmp --frame-in in.bmp   # a saved image instead of the screen, overlay drawn offscreen
+bun run familiar start --frame-in a.bmp --frame-in b.bmp ...      # change image every 2 seconds
+bun run familiar start --actions-out actions.jsonl ...            # record actions instead of performing them
+bun run familiar start --audio-in speech.wav ...                  # hear a file instead of the microphone
+```
+
+Without `--allow-input` an action is refused. With it, the engine performs actions in order, F12 stops everything, and keys still held are released on exit. The engine captures the primary monitor and leaves its own overlay out of the frames, on macOS and Windows. Coordinates are points: pixels divided by the display's scale. `move-by` sends a relative motion, and on the Windows desktop the pointer speed setting multiplies it.

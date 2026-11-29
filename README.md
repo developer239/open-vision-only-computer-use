@@ -1,62 +1,61 @@
 # Familiar
 
-Automate anything through the screen. An LLM watches your screen, shows what it is thinking on an overlay, and can use the mouse and keyboard, with a command line app as its hands and eyes. It only uses what is on screen and what the OS openly exposes. It never reads or injects into another process's memory.
+**Talk to your computer, and Claude Code does it while showing you on screen what it sees and does.**
 
-## Using it
+Familiar is a voice-controlled agent for macOS and Windows. It watches the screen, marks and labels what it means over the top of it, speaks its answers, and uses the mouse and keyboard. It runs the Claude Code you already have installed and signed in, and uses only what is on screen and what the system openly exposes.
 
-```sh
-bun run familiar start --allow-input                     # F12 stops everything
-bun run familiar ask "I feel stuck, where should I go?"  # start an agent on a goal
-bun run familiar help                                    # the commands an agent uses
-```
+- **Using it?** [Install it](#install), then [talk to it](#use-it).
+- **Changing what it does or which models it uses?** See [Settings](#settings).
+- **Working on the code?** See [Develop](#develop) and [How Familiar works](docs/how-it-works.md).
 
-`ask` runs Claude Code on Haiku at medium effort. Set `FAMILIAR_MODEL` and `FAMILIAR_EFFORT` to change that. Any agent that can run shell commands and read images can use the commands directly.
+Pre-release: macOS is the main platform; Windows builds in CI and is less tested.
 
-`bun run familiar start --listen` is meant to stay running. At rest it copies no frames and runs no model on silence: the engine only watches keys and how loud the microphone is. Saying "Hey Familiar, ..." or pressing ctrl+shift+space and speaking becomes a goal, transcribed locally by `whisper-cli` (`bun tools/fetch-whisper.ts` fetches its model, `FAMILIAR_WHISPER` names the program). The answer is shown and spoken. Capture turns itself on when something needs the screen and off 15 seconds after. `bun run familiar log` follows what the agent is thinking and doing.
+## Install
 
-A goal that means watching for something becomes a reflex: a small TypeScript file the agent writes, which reads named screen regions as text at a low rate and only uses the cloud when it has to. It can show the user a message for free, or wake the agent, which starts a new turn of the same conversation. Turns run one at a time, wakes that arrive meanwhile become one turn, and wake turns are at least 30 seconds apart. Every tick is recorded, and `familiar replay` runs a reflex on a recording with no engine. See `app/examples/aoe2-housing.ts`.
+1. Install [Claude Code](https://claude.com/claude-code) and sign in, so `claude` works in a terminal.
+2. Download `Familiar.dmg` (macOS) or `Familiar-Setup.exe` (Windows) from the [releases](https://github.com/developer239/familiar/releases), or [build it yourself](#package-an-installer).
+3. On macOS, drag Familiar to Applications and open it. Allow the microphone, Screen Recording, Accessibility and Input Monitoring when macOS asks, then open Familiar again.
 
-An agent spends most of its steps checking things it already knows, so three things keep it from doing that. `familiar monitor` keeps reading a region once a second, and every command then prints its text, box and age. Reflexes can show several messages at once without replacing the agent's. And `memory/<app>.md`, ignored by git, is where an agent keeps the places and sequences it has confirmed, to `tap` them in one step next time.
+Familiar runs in the menu bar (the system tray on Windows), from where you can listen, switch always-on listening, open the settings folder or quit.
 
-The agent and the screen can be on different machines: forward the port with SSH and the commands work the same, with images copied back. `ask` and wakes start the agent where the server runs, so they need Claude Code there.
+## Use it
 
-Marks follow what they are on. Ten times a second the engine compares each mark's picture with its place, and only searches nearby if it no longer matches, so static marks cost almost nothing. `click` uses where the object is now, and a mark whose object has gone turns red and is reported as lost. Marks keep the screen being captured until they are cleared.
+- Say "Hey Familiar, ..." or press **ctrl+shift+space** and speak. A new request cuts off whatever Familiar was doing.
+- Press **ctrl+shift+l** for always-on listening: Familiar hears everything said and acts only on what is meant for it. Press it again to stop.
+- Press **F12** to stop Familiar at once, wherever you are.
+- `familiar log` follows what the agent is thinking and doing, and `familiar help` lists the commands the agent uses. The command is inside the app, at `/Applications/Familiar.app/Contents/MacOS/familiar` on macOS and in the install folder on Windows.
 
-An LLM can name an icon more easily than it can say where it is, so clicking goes through the overlay. The agent marks the target, looks at an enlarged image with its mark drawn in, corrects the mark if needed, and `click` then hits the center of that mark, by its id. For text, `familiar read` gives the exact box directly. The user sees each mark and its label. Looks have the marks composited in by the engine, in the same coordinates as the overlay, because capture never contains the overlay. Overlay text is ASCII only for now.
+## Settings
 
-## How it fits together
+Familiar keeps its settings in `config.toml` in its folder: `~/Library/Application Support/Familiar` on macOS and `%APPDATA%\Familiar` on Windows (or the folder `FAMILIAR_HOME` names). Put only the keys you change there; [`app/defaults/config.toml`](app/defaults/config.toml) lists every key with its default and what it does. That is where you choose:
 
-- `app/engine/` is the native process, in C++23. It owns the main thread, the overlay, screen capture and object detection.
-- `app/runtime/` is the TypeScript side, run by Bun as a child process of the engine. Scripts live here.
-- `app/cli/` is the command line app. `familiar.ts` is what agents call, and `server.ts` is the child process that owns marks, reflexes and agent turns and passes commands to the engine, over a local port.
+- the Claude model and effort, for example a stronger Opus model for harder work;
+- the speech to text program, model and language;
+- the voice, the hotkeys and the timings.
 
-They exchange newline-delimited JSON over the child's stdin and stdout, typed in `app/engine/src/Protocol.h` and `app/runtime/src/protocol.ts`. Every stage only ever sees the newest value, so a slow script cannot stall the engine.
+Familiar refuses to start on a key or a value type it does not know, and says which.
 
-## Commands
+Its personality and behaviour, including when to ignore speech that is not meant for it, are in [`app/defaults/personality.md`](app/defaults/personality.md). To change them, copy that file into the Familiar folder, edit it, and name it in `config.toml` under `[agent]` as `personality`. The agent keeps what it learns about each app in `memory/<app>.md` in the same folder.
+
+## Develop
+
+You need [Bun](https://bun.sh), CMake, Ninja and a C++23 compiler (Xcode on macOS, MSVC on Windows).
 
 ```sh
 bun install
-bun run build
-build/familiar -- bun run app/examples/hello-overlay.ts          # draw on the desktop
-build/familiar -- bun --watch run app/examples/hello-overlay.ts  # reload the script on save
-build/familiar --capture-out frame.bmp -- bun run script.ts  # also save the last captured frame
-build/familiar --overlay-out frame.bmp -- bun run script.ts  # no screen access, offscreen overlay
-bun tools/fetch-detector.ts rfdetr_nano                      # download a detector into models/
-build/familiar --detector models/rfdetr_nano.onnx -- bun run app/examples/show-detections.ts
-build/familiar --overlay-out out.bmp --frame-in in.bmp --detector models/rfdetr_nano.onnx -- bun run script.ts  # test on a saved image
-build/familiar --detector models/rfdetr_nano.onnx --allow-input -- bun run app/examples/decide-and-point.ts  # needs llama-server
-build/familiar --overlay-out out.bmp --actions-out actions.jsonl -- bun run script.ts  # record actions instead of performing them
-bun run test
+bun run build                              # engine, whisper-cli and the familiar command, into build/
+bun tools/fetch-whisper.ts                 # the speech to text model, into models/
+bun run familiar start --listen --allow-input
+bun run test                               # end-to-end tests on saved screens and sounds
+bun run typecheck && bun run lint && bun run format:check
 ```
 
-On exit the engine prints its frame counts and timings as one line of JSON.
+### Package an installer
 
-Detection runs on the GPU through ONNX Runtime's WebGPU provider at up to 10 times a second, and scripts receive the objects in each snapshot. The test that runs it is skipped unless the model has been downloaded.
+```sh
+bun run package --identity "Developer ID Application: Your Name (TEAMID)" --notary-profile <profile>   # macOS
+bun run package --adhoc                                                                                # macOS, this Mac only
+bun run package                                                                                        # Windows, needs Inno Setup
+```
 
-The runtime gives each object an `id` that follows it between frames. In a real game most boxes flicker, so scripts only see an object once it has lasted three detections in a row, about 200 ms.
-
-Scripts return what to draw and what to do. Without `--allow-input` an action stops the engine with an error. With it, the engine performs actions in order, F12 stops everything, and keys still held are released on exit. `decide()` asks a local Gemma model through `llama-server` to pick one of a fixed set of options, and takes a few hundred milliseconds, so scripts run it alongside their frames rather than waiting for it.
-
-The engine captures the primary monitor and leaves its own overlay out of the frames, on macOS and Windows. Coordinates are points: pixels divided by the display's scale. `move-by` sends a relative motion, and on the Windows desktop the pointer speed setting multiplies it.
-
-Known issue: on Windows next to a game at full GPU load, ETS2 at 4K for example, detection drops to about one per second. The cause is not known yet.
+This writes `build/Familiar.dmg` or `build/Familiar-Setup.exe`. Pushing a `v*` tag builds both in CI and publishes them as a release.

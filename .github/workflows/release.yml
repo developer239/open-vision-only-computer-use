@@ -1,0 +1,54 @@
+name: Release
+
+# Builds the installers. A v* tag also publishes them as a GitHub release; a manual run keeps them as artifacts.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            # No signing identity in CI: this build runs only after the user allows it in System Settings.
+            package: bun run package --adhoc
+            installer: build/Familiar.dmg
+          - os: windows-latest
+            package: bun run package
+            installer: build/Familiar-Setup.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - if: runner.os == 'Windows'
+        run: echo "C:\Program Files (x86)\Inno Setup 6" >> $env:GITHUB_PATH
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun tools/fetch-whisper.ts
+      - run: ${{ matrix.package }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-installer
+          path: ${{ matrix.installer }}
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Familiar.dmg Familiar-Setup.exe --repo "$GITHUB_REPOSITORY" --generate-notes

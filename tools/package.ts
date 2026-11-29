@@ -1,0 +1,127 @@
+// Builds the installer for this platform from a finished `bun run build`:
+//   macOS:   bun tools/package.ts --identity "Developer ID Application: Name (TEAM)" [--notary-profile <profile>]
+//            bun tools/package.ts --adhoc        (runs only on this Mac; Gatekeeper blocks it elsewhere)
+//   Windows: bun tools/package.ts               (needs Inno Setup's iscc on PATH)
+// It writes build/Familiar.dmg or build/Familiar-Setup.exe.
+import { chmod, cp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { version } from '../package.json'
+
+const BUILD = join(import.meta.dir, '../build')
+const MODEL = join(import.meta.dir, '../models/ggml-base.en.bin')
+const PROGRAMS = ['familiar-engine', 'familiar', 'whisper-cli']
+
+const run = async (command: string[]): Promise<void> => {
+  const exitCode = await Bun.spawn(command, { stdout: 'inherit', stderr: 'inherit' }).exited
+
+  if (exitCode !== 0) {
+    throw new Error(`${command.join(' ')} exited with code ${exitCode}`)
+  }
+}
+
+const requireFile = async (path: string, hint: string): Promise<void> => {
+  if (!(await Bun.file(path).exists())) {
+    throw new Error(`${path} is missing: ${hint}`)
+  }
+}
+
+const INFO_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Familiar</string>
+  <key>CFBundleDisplayName</key><string>Familiar</string>
+  <key>CFBundleIdentifier</key><string>com.michaljarnot.familiar</string>
+  <key>CFBundleExecutable</key><string>familiar-engine</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>${version}</string>
+  <key>CFBundleVersion</key><string>${version}</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Familiar listens for you to speak to it.</string>
+</dict>
+</plist>
+`
+
+// Bun's compiled programs generate code at run time, and the engine records the microphone.
+const ENTITLEMENTS = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
+</dict>
+</plist>
+`
+
+const packageMac = async (identity: string, notaryProfile: string | undefined): Promise<void> => {
+  const staging = join(BUILD, 'dmg')
+  const app = join(staging, 'Familiar.app')
+  const programs = join(app, 'Contents/MacOS')
+  const entitlements = join(BUILD, 'entitlements.plist')
+  const dmg = join(BUILD, 'Familiar.dmg')
+
+  await rm(staging, { recursive: true, force: true })
+  await mkdir(join(app, 'Contents/Resources/models'), { recursive: true })
+  await mkdir(programs, { recursive: true })
+  await writeFile(join(app, 'Contents/Info.plist'), INFO_PLIST)
+  await writeFile(entitlements, ENTITLEMENTS)
+  await Promise.all(PROGRAMS.map((name) => cp(join(BUILD, name), join(programs, name))))
+  await cp(MODEL, join(app, 'Contents/Resources/models/ggml-base.en.bin'))
+  await symlink('/Applications', join(staging, 'Applications'))
+
+  // Inside out: each program first, then the bundle that seals them.
+  const sign = ['codesign', '--force', '--options', 'runtime', '--timestamp', '--entitlements', entitlements]
+  const signing = identity === '-' ? ['codesign', '--force', '--entitlements', entitlements] : sign
+
+  await Promise.all(PROGRAMS.map((name) => run([...signing, '--sign', identity, join(programs, name)])))
+  await run([...signing, '--sign', identity, app])
+  await rm(dmg, { force: true })
+  await run(['hdiutil', 'create', '-volname', 'Familiar', '-srcfolder', staging, '-format', 'UDZO', dmg])
+
+  if (identity !== '-') {
+    await run(['codesign', '--force', '--timestamp', '--sign', identity, dmg])
+  }
+
+  if (notaryProfile) {
+    await run(['xcrun', 'notarytool', 'submit', dmg, '--keychain-profile', notaryProfile, '--wait'])
+    await run(['xcrun', 'stapler', 'staple', dmg])
+  }
+
+  console.log(`Wrote ${dmg}`)
+}
+
+const packageWindows = async (): Promise<void> => {
+  const script = join(import.meta.dir, 'familiar.iss')
+
+  await run(['iscc', `/DVersion=${version}`, `/DBuild=${BUILD}`, `/DModel=${MODEL}`, script])
+  console.log(`Wrote ${join(BUILD, 'Familiar-Setup.exe')}`)
+}
+
+const { values } = parseArgs({
+  options: { 'identity': { type: 'string' }, 'adhoc': { type: 'boolean' }, 'notary-profile': { type: 'string' } },
+})
+
+await requireFile(MODEL, 'run bun tools/fetch-whisper.ts')
+
+await Promise.all(
+  PROGRAMS.map((name) =>
+    requireFile(join(BUILD, process.platform === 'win32' ? `${name}.exe` : name), 'run bun run build')
+  )
+)
+
+if (process.platform === 'darwin') {
+  if (!values.identity === !values.adhoc) {
+    throw new Error('Give either --identity "<Developer ID Application identity>" or --adhoc')
+  }
+
+  await chmod(join(BUILD, 'familiar'), 0o755)
+  await packageMac(values.identity ?? '-', values['notary-profile'])
+} else if (process.platform === 'win32') {
+  await packageWindows()
+} else {
+  throw new Error('Familiar packages for macOS and Windows')
+}
