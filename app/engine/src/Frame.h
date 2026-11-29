@@ -24,8 +24,5 @@ std::expected<Frame, std::string> frameFromCapture(
 );
 
 std::expected<Frame, std::string> loadFrame(const std::string& path);
-std::expected<void, std::string> saveFrame(
-    const Frame& frame, const std::string& path
-);
 
 }  // namespace familiar

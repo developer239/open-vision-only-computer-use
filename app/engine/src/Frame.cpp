@@ -30,26 +30,4 @@ std::expected<Frame, std::string> loadFrame(const std::string& path) {
   };
 }
 
-std::expected<void, std::string> saveFrame(
-    const Frame& frame, const std::string& path
-) {
-  // SDL only reads through this pointer when saving.
-  const auto surface = SDL_CreateSurfaceFrom(
-      frame.width,
-      frame.height,
-      SDL_PIXELFORMAT_BGRA32,
-      const_cast<std::uint8_t*>(frame.pixels.get()),
-      frame.bytesPerRow
-  );
-  const auto isSaved = surface && SDL_SaveBMP(surface, path.c_str());
-
-  SDL_DestroySurface(surface);
-
-  if (!isSaved) {
-    return std::unexpected(std::format("Save {}: {}", path, SDL_GetError()));
-  }
-
-  return {};
-}
-
 }  // namespace familiar

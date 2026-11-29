@@ -40,7 +40,6 @@ constexpr auto kFirstFramePollInterval = std::chrono::milliseconds(5);
 constexpr std::string_view kUsage =
     "Usage: familiar [options] -- <command> [args...]\n"
     "  --overlay-out <file.bmp>  draw offscreen and save the last overlay\n"
-    "  --capture-out <file.bmp>  save the last frame captured from the screen\n"
     "  --frame-in <file.bmp>     use this image instead of the screen; repeat to "
     "change image every 2 seconds\n"
     "  --allow-input             let the script use the real mouse and keyboard; "
@@ -51,7 +50,6 @@ constexpr std::string_view kUsage =
 
 struct Options {
   std::optional<std::string> overlayOut;
-  std::optional<std::string> captureOut;
   std::vector<std::string> framesIn;
   std::optional<std::string> actionsOut;
   std::optional<std::string> audioIn;
@@ -91,8 +89,6 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
 
     if (argument == "--overlay-out") {
       options.overlayOut = arguments[i];
-    } else if (argument == "--capture-out") {
-      options.captureOut = arguments[i];
     } else if (argument == "--frame-in") {
       options.framesIn.emplace_back(arguments[i]);
     } else if (argument == "--actions-out") {
@@ -105,7 +101,6 @@ std::optional<Options> parseOptions(const std::span<char*> arguments) {
   }
 
   if (options.command.empty()) return std::nullopt;
-  if (options.captureOut && !options.capturesScreen()) return std::nullopt;
   if (options.allowsInput && options.actionsOut) return std::nullopt;
 
   return options;
@@ -390,19 +385,6 @@ int run(const Options& options) {
   const auto exitCode = (*runtime)->stop();
 
   if (capture) capture->stop();
-
-  if (options.captureOut) {
-    const auto frame = newestFrame.peek();
-    if (!frame) {
-      std::println(stderr, "No frame was captured");
-      return 1;
-    }
-
-    if (const auto saved = saveFrame(*frame, *options.captureOut); !saved) {
-      std::println(stderr, "{}", saved.error());
-      return 1;
-    }
-  }
 
   if (options.overlayOut) {
     if (const auto saved = overlay->saveImage(*options.overlayOut); !saved) {
