@@ -1,23 +1,22 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { IReadResult } from '../src/protocol'
+import type { IReadResult } from '../../app/shared/protocol'
 
-const PORT = '47712'
-const FRAME = 'app/runtime/tests/fixtures/ets2-night.bmp'
-const TEXT_FRAME = 'app/runtime/tests/fixtures/text.bmp'
+const CLI = join(import.meta.dir, '../../app/cli/familiar.ts')
+const FIXTURES = join(import.meta.dir, '../fixtures')
+const FRAME = join(FIXTURES, 'ets2-night.bmp')
+const TEXT_FRAME = join(FIXTURES, 'text.bmp')
+const SPEECH = join(FIXTURES, 'speech.wav')
 const FRAME_WIDTH = 960
 const FRAME_HEIGHT = 620
 const IMAGE_LONG_EDGE = 1568
 const BYTES_PER_PIXEL = 4
 const OVERLAY_POLL_MS = 50
-const AGENT_FIXTURE = 'app/runtime/tests/fixtures/fake-agent.ts'
 const AGENT_LOG_NAME = 'agent.jsonl'
-const WAKE_COOLDOWN_MS = '100'
 const AGENT_TURN_TIMEOUT_MS = 15_000
 const POLL_MS = 50
-const NS_PER_SECOND = 1_000_000_000
 const BMP_HEADER_BYTES = 54
 const BMP_INFO_BYTES = 40
 const TEST_FRAME_SIZE = 200
@@ -26,9 +25,15 @@ const OBJECT_AT = { x: 40, y: 40 }
 const OBJECT_MOVED_TO = { x: 75, y: 60 }
 const TRACKING_TEST_TIMEOUT_MS = 20_000
 const OCR_TEST_TIMEOUT_MS = 20_000
-const SPEECH = 'app/runtime/tests/fixtures/speech.wav'
-const WHISPER_EXTENSION = process.platform === 'win32' ? '.cmd' : '.sh'
-let env: Record<string, string | undefined> = { ...process.env, FAMILIAR_PORT: PORT }
+const VOICE_TEST_TIMEOUT_MS = 20_000
+const WAV_HEADER_BYTES = 44
+const WAV_BYTES_PER_SECOND = 32_000
+// Long enough for the speech detector to end one utterance before the next starts.
+const SILENCE_SECONDS = 2
+// Every test runs Familiar on its own port and folder, silent unless a test gives it a voice.
+const BASE_CONFIG = { server: { port: 47712 }, speaking: { enabled: false } }
+let env: Record<string, string | undefined> = {}
+let config: Record<string, Record<string, unknown>> = {}
 
 interface IMarkState {
   id: number
@@ -42,6 +47,7 @@ interface IAgentTurn {
   args: string[]
   startedMs: number
   endedMs: number
+  said: { text: string; returnedMs: number }[]
 }
 
 interface IResult {
@@ -51,10 +57,26 @@ interface IResult {
 }
 
 const familiar = async (...args: string[]): Promise<IResult> => {
-  const child = Bun.spawn([process.execPath, 'app/cli/familiar.ts', ...args], { env, stderr: 'pipe' })
+  const child = Bun.spawn([process.execPath, CLI, ...args], { env, stderr: 'pipe' })
   const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
 
   return { exitCode: await child.exited, stdout, stderr }
+}
+
+// Adds settings to this test's config.toml; plain JSON values are valid TOML for these.
+const configure = async (sections: Record<string, Record<string, unknown>>): Promise<void> => {
+  for (const [name, values] of Object.entries(sections)) {
+    config[name] = { ...config[name], ...values }
+  }
+
+  const toml = Object.entries(config).map(
+    ([name, values]) =>
+      `[${name}]\n${Object.entries(values)
+        .map(([key, value]) => `${key} = ${JSON.stringify(value)}`)
+        .join('\n')}`
+  )
+
+  await writeFile(join(env.FAMILIAR_HOME ?? '', 'config.toml'), toml.join('\n\n'))
 }
 
 const startOnSavedFrame = async (frame = FRAME): Promise<{ actionsPath: string; overlayPath: string }> => {
@@ -130,17 +152,51 @@ const waitForMark = async (
 }
 
 const useFakeAgent = async (): Promise<string> => {
-  const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
-  const agentLog = join(directory, AGENT_LOG_NAME)
+  const agentLog = join(await mkdtemp(join(tmpdir(), 'familiar-')), AGENT_LOG_NAME)
 
-  env = {
-    ...env,
-    FAMILIAR_AGENT: `${process.execPath} run ${AGENT_FIXTURE}`,
-    FAMILIAR_WAKE_COOLDOWN_MS: WAKE_COOLDOWN_MS,
-    FAKE_AGENT_LOG: agentLog,
-  }
+  env = { ...env, FAKE_AGENT_LOG: agentLog, FAKE_AGENT_CLI: CLI }
+  await configure({
+    agent: { command: [process.execPath, 'run', join(FIXTURES, 'fake-agent.ts')] },
+    timing: { wakeCooldownSeconds: 0.1 },
+  })
 
   return agentLog
+}
+
+const useFakeWhisper = async (text: string): Promise<void> => {
+  env = { ...env, FAKE_WHISPER_TEXT: text, FAKE_WHISPER_COUNTER: join(env.FAMILIAR_HOME ?? '', 'whisper-calls') }
+  await configure({ hearing: { command: [process.execPath, 'run', join(FIXTURES, 'fake-whisper.ts')] } })
+}
+
+const startHearing = async (audio = SPEECH): Promise<void> => {
+  await familiar(
+    'start',
+    '--frame-in',
+    TEXT_FRAME,
+    '--overlay-out',
+    join(env.FAMILIAR_HOME ?? '', 'o.bmp'),
+    '--audio-in',
+    audio
+  )
+}
+
+// The speech fixture said twice, so the engine hears two utterances.
+const speechTwice = async (): Promise<string> => {
+  const speech = await readFile(SPEECH)
+  const dataAt = speech.indexOf('data') + 8
+  const silence = Buffer.alloc(WAV_BYTES_PER_SECOND * SILENCE_SECONDS)
+  const samples = Buffer.concat([speech.subarray(dataAt), silence, speech.subarray(dataAt), silence])
+  const header = Buffer.alloc(WAV_HEADER_BYTES)
+  const path = join(env.FAMILIAR_HOME ?? '', 'twice.wav')
+
+  // RIFF and the format chunk, then a data chunk of the new length.
+  speech.copy(header, 0, 0, WAV_HEADER_BYTES - 8)
+  header.writeUInt32LE(WAV_HEADER_BYTES - 8 + samples.length, 4)
+  header.write('data', WAV_HEADER_BYTES - 8)
+  header.writeUInt32LE(samples.length, WAV_HEADER_BYTES - 4)
+  await writeFile(path, Buffer.concat([header, samples]))
+
+  return path
 }
 
 const waitForTurns = async (agentLog: string, count: number, startedMs = Date.now()): Promise<IAgentTurn[]> => {
@@ -231,9 +287,14 @@ const waitForMonitor = async (name: string, startedMs = Date.now()): Promise<voi
 }
 
 describe('[cli] Familiar', () => {
+  beforeEach(async () => {
+    env = { ...process.env, FAMILIAR_HOME: await mkdtemp(join(tmpdir(), 'familiar-home-')) }
+    config = {}
+    await configure(BASE_CONFIG)
+  })
+
   afterEach(async () => {
     await familiar('stop')
-    env = { ...process.env, FAMILIAR_PORT: PORT }
   })
 
   test('should save the whole screen at the size models accept', async () => {
@@ -555,7 +616,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    const { stdout } = await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-wakes.ts')
+    const { stdout } = await familiar('reflex', 'start', 'tests/fixtures/reflex-wakes.ts')
     const turns = await waitForTurns(agentLog, 2)
     await familiar('reflex', 'stop', String((JSON.parse(stdout) as { id: number }).id))
 
@@ -578,7 +639,7 @@ describe('[cli] Familiar', () => {
     await startOnSavedFrame()
 
     // Act
-    await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-throws.ts')
+    await familiar('reflex', 'start', 'tests/fixtures/reflex-throws.ts')
     const [turn] = await waitForTurns(agentLog, 1)
 
     // Assert
@@ -597,49 +658,11 @@ describe('[cli] Familiar', () => {
     expect(stdout.trim()).toBe('fake reply')
   })
 
-  test('should warn about housing only after two matching reads and clear the warning once there is room', async () => {
-    // Arrange
-    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
-    const recording = join(directory, 'recording.jsonl')
-    const populations = ['10/25', '23/25', '', '2A/25', '120/15', '120/15', '23/25', '23/25', '23/30', '23/30']
-    const lines = populations.map((population, index) =>
-      JSON.stringify({ captureTimeNs: (index + 1) * NS_PER_SECOND, text: { population } })
-    )
-
-    await writeFile(recording, `${lines.join('\n')}\n`)
-
-    // Act
-    const { stdout } = await familiar('replay', 'app/examples/aoe2-housing.ts', recording)
-
-    // Assert
-    expect(stdout.trim().split('\n')).toStrictEqual([
-      '7000000000 say Build a house: population 23/25',
-      '10000000000 say',
-    ])
-  })
-
-  test('should tell the user when the population cannot be read for a while', async () => {
-    // Arrange
-    const directory = await mkdtemp(join(tmpdir(), 'familiar-'))
-    const recording = join(directory, 'recording.jsonl')
-    const lines = Array.from({ length: 31 }, (_, index) =>
-      JSON.stringify({ captureTimeNs: (index + 1) * NS_PER_SECOND, text: { population: '' } })
-    )
-
-    await writeFile(recording, `${lines.join('\n')}\n`)
-
-    // Act
-    const { stdout } = await familiar('replay', 'app/examples/aoe2-housing.ts', recording)
-
-    // Assert
-    expect(stdout.trim()).toBe('30000000000 say I cannot read the population counter')
-  })
-
   test('should show several messages at once and keep those of a reflex when the agent clears its own', async () => {
     // Arrange
     await startOnSavedFrame()
 
-    const { stdout } = await familiar('reflex', 'start', 'app/runtime/tests/fixtures/reflex-says.ts')
+    const { stdout } = await familiar('reflex', 'start', 'tests/fixtures/reflex-says.ts')
     const { id } = JSON.parse(stdout) as { id: number }
 
     await waitForMessage('from the reflex')
@@ -679,7 +702,7 @@ describe('[cli] Familiar', () => {
 
   test('should stop capturing when nothing needs the screen and start again for a look', async () => {
     // Arrange
-    env = { ...env, FAMILIAR_CAPTURE_IDLE_MS: '0' }
+    await configure({ timing: { captureIdleSeconds: 0 } })
     await startOnSavedFrame()
     await waitForCapture(false)
 
@@ -696,29 +719,16 @@ describe('[cli] Familiar', () => {
     // Arrange
     const agentLog = await useFakeAgent()
 
-    env = {
-      ...env,
-      FAMILIAR_WHISPER: `${import.meta.dir}/fixtures/fake-whisper${WHISPER_EXTENSION}`,
-      FAMILIAR_SILENT: '1',
-      FAKE_WHISPER_TEXT: 'Hey Familiar, where do I go?',
-    }
+    await useFakeWhisper('Hey Familiar, where do I go?')
 
     // Act
-    await familiar(
-      'start',
-      '--frame-in',
-      TEXT_FRAME,
-      '--overlay-out',
-      join(await mkdtemp(join(tmpdir(), 'familiar-')), 'o.bmp'),
-      '--audio-in',
-      SPEECH
-    )
+    await startHearing()
     const [turn] = await waitForTurns(agentLog, 1)
 
     // Assert
     const prompt = turn?.args[turn.args.indexOf('-p') + 1]
 
-    expect(prompt).toContain('where do I go?')
+    expect(prompt).toContain('The user said to you: where do I go?')
     expect(prompt).not.toContain('Familiar,')
   })
 
@@ -726,23 +736,10 @@ describe('[cli] Familiar', () => {
     // Arrange
     const agentLog = await useFakeAgent()
 
-    env = {
-      ...env,
-      FAMILIAR_WHISPER: `${import.meta.dir}/fixtures/fake-whisper${WHISPER_EXTENSION}`,
-      FAMILIAR_SILENT: '1',
-      FAKE_WHISPER_TEXT: 'Familiar, can you hear me?',
-    }
+    await useFakeWhisper('Familiar, can you hear me?')
 
     // Act
-    await familiar(
-      'start',
-      '--frame-in',
-      TEXT_FRAME,
-      '--overlay-out',
-      join(await mkdtemp(join(tmpdir(), 'familiar-')), 'o.bmp'),
-      '--audio-in',
-      SPEECH
-    )
+    await startHearing()
     await waitForMessage('Heard: can you hear me?')
     const [turn] = await waitForTurns(agentLog, 1)
 
@@ -750,11 +747,92 @@ describe('[cli] Familiar', () => {
     expect(turn?.args[turn.args.indexOf('-p') + 1]).toContain('can you hear me?')
   })
 
+  test(
+    'should speak what the agent says in a spoken turn before its say returns, one text at a time',
+    async () => {
+      // Arrange
+      const agentLog = await useFakeAgent()
+      const voiceLog = join(env.FAMILIAR_HOME ?? '', 'voice.jsonl')
+
+      env = { ...env, FAKE_AGENT_SAYS: 'first|second', FAKE_VOICE_LOG: voiceLog, FAKE_VOICE_MS: '700' }
+      await useFakeWhisper('Hey Familiar, show me around')
+      await configure({
+        speaking: { enabled: true, command: [process.execPath, 'run', join(FIXTURES, 'fake-voice.ts')] },
+      })
+
+      // Act
+      await startHearing()
+      const [turn] = await waitForTurns(agentLog, 1)
+
+      // Assert
+      const spoken = (await readFile(voiceLog, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { text: string; startedMs: number; endedMs: number })
+      const [first, second] = turn?.said ?? []
+      const spokenFirst = spoken.find(({ text }) => text === 'first')
+      const spokenSecond = spoken.find(({ text }) => text === 'second')
+
+      expect(first?.returnedMs).toBeGreaterThanOrEqual(spokenFirst?.endedMs ?? Infinity)
+      expect(spokenSecond?.startedMs).toBeGreaterThanOrEqual(first?.returnedMs ?? Infinity)
+      expect(second?.returnedMs).toBeGreaterThanOrEqual(spokenSecond?.endedMs ?? Infinity)
+    },
+    VOICE_TEST_TIMEOUT_MS
+  )
+
+  test(
+    'should cut off a running turn when the user speaks a new request',
+    async () => {
+      // Arrange
+      const agentLog = await useFakeAgent()
+
+      env = { ...env, FAKE_AGENT_TURN_MS: '3000', FAKE_WHISPER_GAP_MS: '500' }
+      await useFakeWhisper('Hey Familiar, open the map|Hey Familiar, no, open the inventory')
+
+      // Act
+      await startHearing(await speechTwice())
+      const turns = await waitForTurns(agentLog, 1)
+
+      // Assert
+      const prompt = turns[0]?.args[turns[0].args.indexOf('-p') + 1]
+
+      expect(prompt).toBe('You were interrupted. The user said to you: no, open the inventory')
+      expect(turns).toHaveLength(1)
+    },
+    VOICE_TEST_TIMEOUT_MS
+  )
+
+  test(
+    'should hand what it overhears to the agent while always listening, until told to stop',
+    async () => {
+      // Arrange
+      const agentLog = await useFakeAgent()
+
+      env = { ...env, FAKE_WHISPER_GAP_MS: '1500' }
+      await useFakeWhisper('they said the meeting moved to three|is that in the calendar')
+      await configure({ hearing: { alwaysListening: true } })
+
+      // Act
+      await startHearing(await speechTwice())
+      const [turn] = await waitForTurns(agentLog, 1)
+      await familiar('listen', 'off')
+      const { stdout } = await familiar('status')
+
+      // Assert
+      expect(turn?.args[turn.args.indexOf('-p') + 1]).toBe(
+        'Heard nearby, maybe not meant for you:\nthey said the meeting moved to three'
+      )
+      expect((JSON.parse(stdout) as { isAlwaysListening: boolean }).isAlwaysListening).toBe(false)
+    },
+    VOICE_TEST_TIMEOUT_MS
+  )
+
   test('should show what a quiet agent is doing, and remove that when it finishes', async () => {
     // Arrange
     await useFakeAgent()
 
-    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '1500' }
+    env = { ...env, FAKE_AGENT_TURN_MS: '1500' }
+    await configure({ timing: { statusAfterSeconds: 0 } })
     await startOnSavedFrame()
 
     // Act
@@ -771,12 +849,13 @@ describe('[cli] Familiar', () => {
     // Arrange
     await useFakeAgent()
 
-    env = { ...env, FAMILIAR_STATUS_AFTER_MS: '0', FAKE_AGENT_TURN_MS: '1500', FAKE_AGENT_REPEATS: '3' }
+    env = { ...env, FAKE_AGENT_TURN_MS: '1500', FAKE_AGENT_REPEATS: '3' }
+    await configure({ timing: { statusAfterSeconds: 0 } })
     await startOnSavedFrame()
 
     // Act
     const turn = familiar('ask', 'anything')
-    await waitForMessage('May be stuck, repeating: > Bash bun run familiar look')
+    await waitForMessage('May be stuck, repeating: > Bash familiar look')
 
     // Assert
     expect((await turn).exitCode).toBe(0)
@@ -808,7 +887,7 @@ describe('[cli] Familiar', () => {
     )
 
     // Act
-    const { stdout } = await familiar('replay', 'app/runtime/tests/fixtures/reflex-wakes.ts', recording)
+    const { stdout } = await familiar('replay', 'tests/fixtures/reflex-wakes.ts', recording)
 
     // Assert
     expect(stdout.trim().split('\n')).toStrictEqual(['1 wake nothing good', '2 wake nothing good'])

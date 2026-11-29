@@ -1,19 +1,15 @@
 import { mkdirSync, openSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { KEY } from '../runtime/src/protocol'
-import type { Action, ILookResult } from '../runtime/src/protocol'
+import { type ISeen, loadReflex } from '../reflex/reflex'
+import { BIN_DIRECTORY, SELF, TEMP_DIRECTORY as DIRECTORY, config } from '../shared/config'
+import { type Action, type ILookResult, KEY } from '../shared/protocol'
 import { HELP } from './help'
-import { loadReflex } from './reflex'
-import type { ISeen } from './reflex'
 
-const PORT = Number(process.env.FAMILIAR_PORT ?? 47711)
-const ENGINE_FILE = process.platform === 'win32' ? 'familiar.exe' : 'familiar'
-const ENGINE = process.env.FAMILIAR_ENGINE ?? join(import.meta.dir, '../../build', ENGINE_FILE)
-const DIRECTORY = join(tmpdir(), 'familiar')
+const PORT = config.server.port
+const ENGINE = join(BIN_DIRECTORY, process.platform === 'win32' ? 'familiar-engine.exe' : 'familiar-engine')
 const LOG_PATH = join(DIRECTORY, 'engine.log')
 const START_TIMEOUT_MS = 15_000
-const START_POLL_MS = 100
+const STATE_POLL_MS = 100
 const REGION_NUMBERS = 4
 const MS_PER_SECOND = 1000
 const LOG_POLL_MS = 300
@@ -53,7 +49,7 @@ const waitUntilRunning = async (engine: Bun.Subprocess, deadline: number): Promi
     return false
   }
 
-  await Bun.sleep(START_POLL_MS)
+  await Bun.sleep(STATE_POLL_MS)
 
   return waitUntilRunning(engine, deadline)
 }
@@ -66,15 +62,29 @@ const start = async (engineOptions: string[]): Promise<void> => {
   mkdirSync(DIRECTORY, { recursive: true })
 
   const log = openSync(LOG_PATH, 'w')
-  const engine = Bun.spawn(
-    [ENGINE, ...engineOptions, '--', process.execPath, 'run', join(import.meta.dir, 'server.ts')],
-    { stdio: ['ignore', log, log], detached: true, windowsHide: true }
-  )
+  const engine = Bun.spawn([ENGINE, ...engineOptions, '--', ...SELF, 'serve'], {
+    stdio: ['ignore', log, log],
+    detached: true,
+    windowsHide: true,
+  })
   engine.unref()
 
   if (!(await waitUntilRunning(engine, Date.now() + START_TIMEOUT_MS))) {
     throw new Error(`The engine did not start: ${readFileSync(LOG_PATH, 'utf8')}`)
   }
+}
+
+// Returns once the server has let go of its port, so a start right after it cannot reach the old one.
+const waitUntilStopped = async (): Promise<void> => {
+  if (await isRunning()) {
+    await Bun.sleep(STATE_POLL_MS)
+    await waitUntilStopped()
+  }
+}
+
+const stop = async (): Promise<void> => {
+  await call('stop')
+  await waitUntilStopped()
 }
 
 // The server may be on another machine, through a tunnel, and the agent reads a local file.
@@ -260,29 +270,41 @@ const replay = async ([file, recording]: string[]): Promise<string> => {
     .join('\n')
 }
 
+const listen = ([state]: string[]): Promise<unknown> => {
+  if (state !== 'on' && state !== 'off') {
+    throw new Error('listen takes on or off')
+  }
+
+  return call('listen', { isOn: state === 'on' })
+}
+
 const COMMANDS: Record<string, (args: string[]) => Promise<unknown>> = {
   start,
-  stop: () => call('stop'),
+  'stop': () => call('stop'),
   look,
   mark,
-  clear: () => call('clear'),
+  'clear': () => call('clear'),
   write,
-  erase: ([id]) => call('erase', { id: Number(id) }),
-  say: (args) => call('say', { text: args.join(' ') }),
+  'erase': ([id]) => call('erase', { id: Number(id) }),
+  'say': (args) => call('say', { text: args.join(' ') }),
   click,
   tap,
   read,
-  status: () => call('status'),
-  log: followLog,
-  wait: async ([seconds]) => {
+  'status': () => call('status'),
+  'log': followLog,
+  'wait': async ([seconds]) => {
     await Bun.sleep(Number(seconds) * MS_PER_SECOND)
   },
   monitor,
   reflex,
   replay,
-  type: (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
-  press: ([name, repeat]) => press(name, repeat),
-  ask: (args) => ask(args.join(' ')),
+  'type': (args) => call('act', { actions: [{ type: 'type-text', text: args.join(' ') }] }),
+  'press': ([name, repeat]) => press(name, repeat),
+  'ask': (args) => ask(args.join(' ')),
+  listen,
+  // Started by Familiar itself: the engine's child process, and each reflex.
+  'serve': () => import('../server/server'),
+  'reflex-run': async (args) => (await import('../reflex/runner')).runReflex(args),
 }
 
 const [name = '', ...args] = process.argv.slice(2)

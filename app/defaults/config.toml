@@ -1,0 +1,45 @@
+# Familiar's settings, with their defaults.
+#
+# To change one, put the key under its section in config.toml in your Familiar folder:
+#   macOS:   ~/Library/Application Support/Familiar/config.toml
+#   Windows: %APPDATA%\Familiar\config.toml
+# or the folder FAMILIAR_HOME names. Relative paths in that file are relative to that folder.
+# Familiar refuses to start on a key or a type it does not know.
+
+[agent]
+# Claude Code, as already installed and signed in on this computer.
+command = ["claude"]
+model = "claude-haiku-5-5"
+effort = "medium"
+# A Markdown file that replaces the built-in personality and behaviour. Empty keeps the built-in one.
+personality = ""
+
+[hearing]
+# Speech to text: whisper.cpp's command line program and the model it loads.
+command = ["whisper-cli"]
+model = "models/ggml-base.en.bin"
+language = "en"
+# Start with always-on listening, where Familiar hears everything said and works out what is for it.
+alwaysListening = false
+
+[speaking]
+enabled = true
+# A program that reads its standard input aloud, such as ["say", "-v", "Zoe"].
+# Empty uses the system voice: say on macOS, System.Speech on Windows.
+command = []
+
+[hotkeys]
+# Ctrl and Shift together with one key.
+listen = "ctrl+shift+space"
+alwaysListening = "ctrl+shift+l"
+
+[timing]
+# A reflex waking on every tick must not turn into a cloud call on every tick.
+wakeCooldownSeconds = 30
+# Seeing the screen costs the whole machine a copy of every frame, so it stops when nobody looks.
+captureIdleSeconds = 15
+# A running turn cannot be asked anything, so Familiar shows what it is doing when it goes quiet.
+statusAfterSeconds = 15
+
+[server]
+port = 47711

@@ -1,28 +1,5 @@
 // The newline-delimited JSON spoken with the engine. Its C++ counterpart is
 // app/engine/src/Protocol.h, and the two change together.
-export interface IDetectedObject {
-  label: string
-  confidence: number
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-export interface ITrackedObject extends IDetectedObject {
-  id: number
-}
-
-export interface ISnapshot {
-  frameId: number
-  captureTimeNs: number
-  objects: ITrackedObject[]
-}
-
-export interface IWireSnapshot extends Omit<ISnapshot, 'objects'> {
-  objects: IDetectedObject[]
-}
-
 export interface IColor {
   r: number
   g: number
@@ -82,13 +59,6 @@ export type Action =
   | { type: 'key-up'; key: Key }
   | { type: 'type-text'; text: string }
 
-export interface IReply {
-  items: DrawItem[]
-  actions?: Action[]
-}
-
-export interface IWireReply extends Pick<ISnapshot, 'frameId' | 'captureTimeNs'>, Required<IReply> {}
-
 export interface IRegion {
   x: number
   y: number
@@ -125,3 +95,12 @@ export type Command =
   | { command: 'read'; regions: Record<string, IRegion> }
   | { command: 'capture'; isOn: boolean }
   | { command: 'track'; marks: ITrackedMark[] }
+
+// What the engine reports on its own, apart from answers to commands.
+export type EngineEvent =
+  // A key pressed while Ctrl and Shift are held.
+  | { event: 'hotkey'; key: Key }
+  // An utterance heard on the microphone, as a 16 kHz mono WAV file.
+  | { event: 'speech'; path: string }
+  // Marks whose objects moved or were lost.
+  | { event: 'tracks'; tracks: ITrackedMark[] }

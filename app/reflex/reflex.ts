@@ -1,4 +1,4 @@
-import type { IRegion } from '../runtime/src/protocol'
+import type { IRegion } from '../shared/protocol'
 
 // What a reflex sees on one tick. Time comes from here and not from the clock,
 // so a recording replays exactly as it ran.

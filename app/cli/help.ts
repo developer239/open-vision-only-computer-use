@@ -1,30 +1,31 @@
-import { KEY } from '../runtime/src/protocol'
+import { KEY } from '../shared/protocol'
 
 export const HELP = `See and use this computer through the screen. Coordinates are screen points.
 Run each command by itself, exactly as written here, without && or ; or pipes. Other shell commands are not available.
 
-  bun run familiar start [--allow-input] [--listen]  start the engine (F12 stops everything); once per session
-  bun run familiar stop
-  bun run familiar log                     follow what the agent is thinking and doing
-  bun run familiar status                  reflexes running, text shown to the user, agent turns used
-  bun run familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
-  bun run familiar read x y w h            read the text in a region, with the exact box of each line
-  bun run familiar mark x y w h <label>    draw a labelled box that follows its object, and print its id
-  bun run familiar clear                   remove all marks; the user still sees them for a moment
-  bun run familiar say <text>              add text for the user on the screen, up to 3 at a time for 45 seconds; say "" removes yours
-  bun run familiar write x y <text>        put text at a place on the screen until erased, and print its id; each letter is 16 points wide and 16 high, so subtract the width to place it on the right, and look gives the screen size
-  bun run familiar erase <id>              remove written text
-  bun run familiar click <id> [button]     click the center of a mark, and remove the mark
-  bun run familiar tap [--right] x y w h <label>  click a place you already trust, in one step; the user sees it
-  bun run familiar type <text>             type text
-  bun run familiar press <key> [count]     press a key or a combination such as ctrl+s, count times in one command: ${Object.keys(KEY).join(' ')}
-  bun run familiar wait <seconds>          wait for something on screen to finish
-  bun run familiar monitor <name> x y w h  keep reading a region; every command then also prints it
-  bun run familiar monitor <name> stop
-  bun run familiar reflex start <file>     run a reflex in the background and print its id
-  bun run familiar reflex stop <id>
-  bun run familiar replay <file> <recording>  run a reflex on a recording and print what it would do
-  bun run familiar ask <goal>              give an agent a goal
+  familiar start [--allow-input] [--listen]  start the engine (F12 stops everything); once per session
+  familiar stop
+  familiar log                     follow what the agent is thinking and doing
+  familiar status                  reflexes running, text shown to the user, agent turns used
+  familiar look [--grid] [x y w h] save the screen, or a region enlarged, and print its path and size
+  familiar read x y w h            read the text in a region, with the exact box of each line
+  familiar mark x y w h <label>    draw a labelled box that follows its object, and print its id
+  familiar clear                   remove all marks; the user still sees them for a moment
+  familiar say <text>              add text for the user on the screen, up to 3 at a time for 45 seconds; say "" removes yours
+  familiar write x y <text>        put text at a place on the screen until erased, and print its id; each letter is 16 points wide and 16 high, so subtract the width to place it on the right, and look gives the screen size
+  familiar erase <id>              remove written text
+  familiar click <id> [button]     click the center of a mark, and remove the mark
+  familiar tap [--right] x y w h <label>  click a place you already trust, in one step; the user sees it
+  familiar type <text>             type text
+  familiar press <key> [count]     press a key or a combination such as ctrl+s, count times in one command: ${Object.keys(KEY).join(' ')}
+  familiar wait <seconds>          wait for something on screen to finish
+  familiar monitor <name> x y w h  keep reading a region; every command then also prints it
+  familiar monitor <name> stop
+  familiar reflex start <file>     run a reflex in the background and print its id
+  familiar reflex stop <id>
+  familiar replay <file> <recording>  run a reflex on a recording and print what it would do
+  familiar ask <goal>              give an agent a goal
+  familiar listen on|off           hear everything said in the room and pick out what is for you, or only the wake phrase
 
 To click something precisely:
   1. if it has text, read gives its exact box. Otherwise look --grid and use the grid labels
