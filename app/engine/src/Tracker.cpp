@@ -22,7 +22,8 @@ constexpr float kMinimumDetail = 3;
 constexpr float kMinimumSearchPoints = 60;
 // Among identical objects, the nearest is the same one.
 constexpr float kDistancePenalty = 0.1F;
-constexpr int kMissesToLose = 10;
+// Measured in frame time, so a slow machine that checks less often loses a mark as soon as a fast one.
+constexpr std::int64_t kLostAfterNs = 1'000'000'000;
 // Something that has gone is rarely back at once, and searching is the expensive part.
 constexpr int kUpdatesPerLostSearch = 10;
 constexpr float kMovedPoints = 0.5F;
@@ -174,7 +175,7 @@ bool Tracker::update(Followed& followed, const Frame& frame) const {
   const auto wasLost = mark.isLost;
 
   if (stillScore >= kStillThreshold) {
-    followed.misses = 0;
+    followed.missingSinceNs.reset();
     mark.isLost = false;
 
     return wasLost;
@@ -220,8 +221,9 @@ bool Tracker::update(Followed& followed, const Frame& frame) const {
   }
 
   if (bestScore < kFoundThreshold) {
-    followed.misses += 1;
-    mark.isLost = followed.misses >= kMissesToLose;
+    if (!followed.missingSinceNs) followed.missingSinceNs = frame.captureTimeNs;
+
+    mark.isLost = frame.captureTimeNs - *followed.missingSinceNs >= kLostAfterNs;
 
     return mark.isLost != wasLost;
   }
@@ -233,7 +235,7 @@ bool Tracker::update(Followed& followed, const Frame& frame) const {
   mark.x += static_cast<float>(bestX - margin) * pointsPerStep;
   mark.y += static_cast<float>(bestY - margin) * pointsPerStep;
   mark.isLost = false;
-  followed.misses = 0;
+  followed.missingSinceNs.reset();
 
   if (bestScore >= kRefreshThreshold) {
     for (int y = 0; y < picture.height; y++) {

@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -36,7 +37,8 @@ class Tracker final {
   struct Followed {
     TrackedMark mark;
     Picture picture;
-    int misses = 0;
+    // When it stopped being found, in frame time.
+    std::optional<std::int64_t> missingSinceNs;
     int updates = 0;
   };
 
